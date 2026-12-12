@@ -26,6 +26,38 @@ pub const PARAM: &str = "oxp:";
 pub const SECTION: &str = "oxs:";
 pub const ADD: &str = "ox_add";
 pub const REMOVE: &str = "ox_remove";
+/// "Add <type>" on a manager whose items have a type: `ox_add_type:<Type>`.
+pub const ADD_TYPE: &str = "ox_add_type:";
+/// Force types, in the order of Oxipital Core's `StandardForceGroup.ForceType` (Standard first, added by "Add").
+pub const FORCE_TYPES: &[&str] = &[
+    "Standard", "Radial", "Axial", "Linear", "Orthoradial", "Curl", "Perlin", "Orthoaxial", "Spiral",
+];
+
+/// The typed items a manager can add, with the values that type them: (type, item-relative address, value).
+pub fn typed_adds(node: &LiveNode) -> Vec<(&'static str, &'static str, i64)> {
+    if node.child("StandardForceManager").is_some() {
+        return FORCE_TYPES
+            .iter()
+            .enumerate()
+            .skip(1)
+            .map(|(i, t)| (*t, "StandardForceGroup/forceType", i as i64))
+            .collect();
+    }
+    Vec::new()
+}
+
+fn typed_add_triggers(node: &LiveNode) -> Vec<NodeTree> {
+    typed_adds(node)
+        .into_iter()
+        .map(|(t, _, _)| {
+            trigger(
+                &format!("Add {t}"),
+                &format!("{ADD_TYPE}{t}"),
+                &format!("Adds one item of type {t}."),
+            )
+        })
+        .collect()
+}
 const GRADIENT_STOP: &str = "gradient_stop";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -569,6 +601,9 @@ fn container_tree(name: &str, node: &LiveNode, lists: &Lists) -> NodeTree {
             REMOVE,
             "Removes the last item (count - 1).",
         ));
+        for t in typed_add_triggers(node) {
+            tree.push_child(t);
+        }
     }
     for (child_name, child) in &node.contents {
         tree.push_child(if child.is_parameter() {
@@ -640,7 +675,10 @@ impl Plan<'_> {
                     Some(c) => c.is_parameter() && same_shape(self.snapshot, child, c),
                     None => !self.prune,
                 }
-            } else if existing.decl_id == ADD || existing.decl_id == REMOVE {
+            } else if existing.decl_id == ADD
+                || existing.decl_id == REMOVE
+                || existing.decl_id.starts_with(ADD_TYPE)
+            {
                 is_manager(node) || !self.prune
             } else {
                 true
@@ -655,6 +693,13 @@ impl Plan<'_> {
                 id,
                 trigger("Remove", REMOVE, "Removes the last item (count - 1)."),
             );
+        }
+        if is_manager(node) {
+            for (t, tree) in typed_adds(node).into_iter().zip(typed_add_triggers(node)) {
+                if self.snapshot.find_child_by_decl_id(id, &format!("{ADD_TYPE}{}", t.0)).is_none() {
+                    self.insert(id, tree);
+                }
+            }
         }
         for (name, child) in &node.contents {
             if child.is_parameter() {
@@ -822,6 +867,8 @@ pub struct Bindings {
     /// Add / Remove triggers → manager address.
     pub add: HashMap<NodeId, String>,
     pub remove: HashMap<NodeId, String>,
+    /// "Add <type>" triggers → (manager address, item-relative field, value).
+    pub add_typed: HashMap<NodeId, (String, String, i64)>,
 }
 
 pub fn bind(snapshot: &ProcessTreeSnapshot, folder: NodeId, root: &LiveNode) -> Bindings {
@@ -842,6 +889,11 @@ fn bind_node(
     }
     if let Some(remove) = snapshot.find_child_by_decl_id(id, REMOVE) {
         b.remove.insert(remove, path.to_string());
+    }
+    for (t, field, value) in typed_adds(node) {
+        if let Some(add) = snapshot.find_child_by_decl_id(id, &format!("{ADD_TYPE}{t}")) {
+            b.add_typed.insert(add, (path.to_string(), field.to_string(), value));
+        }
     }
     for (name, child) in &node.contents {
         let child_path = format!("{path}/{name}");

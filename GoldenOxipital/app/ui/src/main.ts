@@ -3,6 +3,9 @@ import MainWindow from 'golden_ui/components/app/MainWindow.svelte';
 import type { PanelSpawnRequest, UserPanelDefinitionMap } from 'golden_ui';
 import type { UiDiscoveryDto } from 'golden_ui/generated/rust_protocol/UiDiscoveryDto';
 import View3D from './View3D.svelte';
+import { registerOxipitalInspectors } from './inspector';
+
+registerOxipitalInspectors();
 
 const rootElement = document.querySelector<HTMLElement>('#app')!;
 rootElement.style.cssText = 'position:fixed;inset:0';

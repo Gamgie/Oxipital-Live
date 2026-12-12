@@ -808,6 +808,10 @@ impl Node for OxipitalEngine {
             self.send("ADD", json!(path));
             return;
         }
+        if let Some((path, field, value)) = self.runtime.bindings.add_typed.get(&param) {
+            self.send("ADD", json!({ "path": path, "set": { field.as_str(): value } }));
+            return;
+        }
         if let Some(path) = self.runtime.bindings.remove.get(&param) {
             self.send("REMOVE", json!(path));
             return;

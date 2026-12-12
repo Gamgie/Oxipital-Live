@@ -18,7 +18,10 @@ branche `GoldenOxipital`, protocole dans `Live/PROTOCOL.md`) et reproduit toute 
   encore prennent la valeur de Unity. Trois secondes après le dernier groupe recréé, ce que Unity n'a toujours pas est
   retiré de la console. Un projet vide (première fois) prend au contraire tout de Unity.
 - **Groupes à la volée** : sur chaque manager (composant qui a un `count`), les boutons *Add* / *Remove* ajoutent ou
-  retirent un groupe ; le miroir suit.
+  retirent un groupe ; le miroir suit. Sur *Force Groups*, *Add Radial*, *Add Axial*… ajoutent une force d'un seul type
+  (champ `forceType` du groupe).
+- **Sections** : les paramètres de chaque composant sont rangés en sections repliables, une par `[Header]` du script C#.
+  Une force d'un type donné n'affiche que *General Parameters* et la section de son type (toutes en *Standard*).
 - **Dégradés** : les dégradés Unity (ex. couleur sur la vie) sont des dégradés Golden éditables (8 clés au plus).
 - **Presets** (dossier *Presets* du nœud *Oxipital Engine*) : liste des presets du moteur, chargement avec un temps
   d'interpolation, point de bascule des valeurs discrètes et courbe (smooth / linear), sauvegarde (*Save As*), suppression,
