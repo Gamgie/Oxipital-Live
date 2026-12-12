@@ -1,0 +1,74 @@
+# Golden Oxipital
+
+Console live d'Oxipital, construite sur [Golden Core](https://github.com/Golden-Geek/GoldenCore) (le socle de MapGyver2 et
+Chataigne2). Elle se connecte au composant `LiveServer` du package Unity `com.gamgie.oxipital.live` (Oxipital-Packages,
+branche `GoldenOxipital`, protocole dans `Live/PROTOCOL.md`) et reproduit toute la scène Unity sous forme de nœuds Golden.
+
+## Ce que fait la console
+
+- **Miroir complet de la scène** : chaque objet exposé par OSCQuery côté Unity (Ballet, groupes d'orbes, de forces, de
+  lumières, caméras, etc.) devient un dossier, chaque champ public un paramètre (float, int, bool, enum, vec2/vec3,
+  couleur HDR, texte), chaque méthode publique un bouton. Les adresses sont celles d'OSCQuery/Chataigne.
+- **Liaison dans les deux sens** : une modification dans la console part vers Unity ; une valeur que Unity change elle-même
+  (preset, Timeline, script) revient dans la console. Les nœuds gardent leur identité quand la scène change.
+- **Groupes à la volée** : sur chaque manager (composant qui a un `count`), les boutons *Add* / *Remove* ajoutent ou
+  retirent un groupe ; le miroir suit.
+- **Dégradés** : les dégradés Unity (ex. couleur sur la vie) sont des dégradés Golden éditables (8 clés au plus).
+- **Presets** (dossier *Presets* du nœud *Oxipital Engine*) : liste des presets du moteur, chargement avec un temps
+  d'interpolation, point de bascule des valeurs discrètes et courbe (smooth / linear), sauvegarde (*Save As*), suppression,
+  portée `/` (scène) ou chemin d'un groupe.
+- **Vue 3D** (panneau *Oxipital View*) : position, intensité et taille de chaque danseur, et la caméra Unity avec son
+  champ de vision, en temps réel (jusqu'à 30 images/s). Clic sur la légende ou double-clic sur un point : sélectionne le
+  groupe dans l'inspecteur.
+- **Reconnexion automatique** toutes les secondes si Unity est arrêté ou relancé.
+
+## Prérequis
+
+- Rust 1.97 ou plus récent, Node 22 ou plus récent avec **npm 11** (npm 10 plante sur l'installation des workspaces).
+- Sur Windows : les outils de build C++ de Visual Studio et WebView2 (comme pour toute app Tauri).
+- Le sous-module Golden Core : `git submodule update --init --recursive` (épinglé sur `34fbdf7`).
+
+## Lancer
+
+```sh
+cd GoldenOxipital
+npx -y npm@11 install           # une fois
+cargo run -p GoldenOxipital      # fenêtre de bureau
+cargo run -p GoldenOxipital -- --headless   # sans fenêtre : interface sur http://127.0.0.1:7010
+```
+
+Le premier build compile Golden Core (plusieurs minutes). La console peut tourner sur une autre machine que Unity
+(régie sur scène, tour de rendu près du projecteur) : renseigner l'adresse dans *Connection*.
+
+Côté Unity : ajouter le composant *Oxipital > Live Server* dans la scène (port 9020), puis lancer le Play mode.
+
+## Utilisation
+
+1. Dans l'outliner, *Engines > Oxipital Engine* : régler *Host* (IP de la machine Unity) et *Port* (9020).
+   *Connected* et *Status* indiquent l'état du lien, *Unity* la version du moteur.
+2. Le dossier *Scene* se remplit avec la scène Unity. Sélectionner un groupe pour le régler dans l'inspecteur.
+3. *View > Stream Rate* règle la fréquence de la vue 3D (0 = coupée).
+4. Les paramètres peuvent être placés dans les tableaux de bord Golden comme n'importe quel paramètre.
+
+## MIDI et contrôleurs
+
+Golden Oxipital expose son propre serveur OSCQuery sur le port **44000** (Chataigne2 utilise 42000, MapGyver 43000).
+Chataigne peut donc piloter la console par ce port, ou continuer à piloter Unity directement (port 8999) : les deux
+coexistent, et toute valeur changée par Chataigne côté Unity remonte dans la console.
+
+## Limites connues
+
+- Les courbes (`AnimationCurve`) et les `Vector4` sont éditables seulement en texte JSON.
+- Pas de vue du rendu caméra dans la console : le Spout ne traverse pas une page web. La vue 3D montre les positions.
+- Vérifié contre la scène simulée d'Oxipital Live (dans le cloud) ; **pas encore vérifié** contre la vraie scène Unity
+  (environ 3000 paramètres), ni la fenêtre de bureau et le build sous Windows, ni les tableaux de bord sur les paramètres
+  du miroir.
+
+## Vérifications sans Unity
+
+Voir [tools/checks/README.md](tools/checks/README.md) : scène Unity simulée, contrôles API (valeurs, groupes, presets,
+dégradés) et contrôle navigateur (interface, vue 3D, inspecteur en direct).
+
+## Licence
+
+GPL-3.0, comme Golden Core dont elle dépend.
