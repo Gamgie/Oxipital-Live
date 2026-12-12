@@ -468,7 +468,11 @@ fn choices(node: &LiveNode, lists: &Lists) -> Vec<ParameterEnumOption> {
     let own = node.full_path.rsplit('/').nth(2).unwrap_or("");
     let sanitized = |n: &str| n.replace(' ', "_").replace(['(', ')'], "");
     // The current value stays selectable before the list arrives (or once its group is gone)
-    let mut names: Vec<String> = names.into_iter().filter(|n| own.is_empty() || sanitized(n) != own).collect();
+    let ballet = node.options.as_deref() == Some("balletNames");
+    let mut names: Vec<String> = names
+        .into_iter()
+        .filter(|n| !ballet || own.is_empty() || sanitized(n) != own)
+        .collect();
     if let Some(current) = node.first_value().and_then(Value::as_str) {
         if !names.iter().any(|n| n == current) {
             names.push(current.to_string());

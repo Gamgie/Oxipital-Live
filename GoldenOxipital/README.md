@@ -26,6 +26,10 @@ branche `GoldenOxipital`, protocole dans `Live/PROTOCOL.md`) et reproduit toute 
   contrôleur (type, objectif, transition), puis uniquement les réglages du type actif (Orbital, Spaceship, Sensor = SOMI,
   Spline, Manual). *Manual* place la caméra à la main (position, rotation, lissage). Les autres objets restent sous
   *Other objects*.
+- **Entrées vidéo** : les médias (images, vidéos, webcam, NDI, textures partagées) vivent dans MapGyver2, qui les envoie à
+  Unity en Spout (`Oxipital_InputTexture`, `OxipitalFlow`) sur la même machine ou en NDI depuis une autre. Chaque entrée
+  de la scène a un composant *Video Input* : *Source* Spout ou Ndi, et en Ndi une liste des sources NDI vues sur le
+  réseau. Celle de la caméra s'affiche dans l'inspecteur de *Cameras*, celle du flux optique sur *Ballet > Optical Flow*.
 - **Dégradés** : les dégradés Unity (ex. couleur sur la vie) sont des dégradés Golden éditables (8 clés au plus).
 - **Presets** (dossier *Presets* du nœud *Oxipital Engine*) : liste des presets du moteur, chargement avec un temps
   d'interpolation, point de bascule des valeurs discrètes et courbe (smooth / linear), sauvegarde (*Save As*), suppression,

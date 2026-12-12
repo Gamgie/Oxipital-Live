@@ -62,6 +62,7 @@ export const CAMERA_RIGS: Record<string, string> = {
 const RIG_COMPONENTS = new Set(Object.values(CAMERA_RIGS));
 
 export interface CameraParts {
+	videoInputs: UiNodeDto[];
 	projection: UiNodeDto | null;
 	controller: UiNodeDto | null;
 	controllerObject: UiNodeDto | null;
@@ -71,12 +72,13 @@ export interface CameraParts {
 
 /** The camera components found on the children objects of a Cameras object. */
 export function cameraParts(cameras: UiNodeDto): CameraParts {
-	const parts: CameraParts = { projection: null, controller: null, controllerObject: null, rigs: new Map(), rigObjects: [] };
+	const parts: CameraParts = { videoInputs: [], projection: null, controller: null, controllerObject: null, rigs: new Map(), rigObjects: [] };
 	for (const object of children(cameras)) {
 		for (const component of children(object)) {
 			const name = component.decl_id.slice(4);
 			if (!component.decl_id.startsWith('oxn:')) continue;
-			if (name === 'CameraProjection') parts.projection ??= component;
+			if (name === 'VideoInput') parts.videoInputs.push(component);
+			else if (name === 'CameraProjection') parts.projection ??= component;
 			else if (name === 'CameraController') {
 				parts.controller = component;
 				parts.controllerObject = object;
@@ -124,7 +126,25 @@ function controllerChildVisible(child: UiNodeDto) {
 	return true;
 }
 
+// VideoInput (Oxipital Core, with KlakNDI): the NDI source only matters in NDI
+function videoInputChildVisible(child: UiNodeDto) {
+	const container = child.decl_id.startsWith('oxp:') ? parentOf(child) : null;
+	if (child.decl_id !== 'oxp:ndiName' || !container) return true;
+	const component = container.decl_id.startsWith('oxs:') ? parentOf(container) : container;
+	return !component || componentValue(component, 'source') === 'Ndi';
+}
+
 export function registerOxipitalInspectors() {
+	registerNodeInspectorMatcher(
+		'oxipital.video-input-section',
+		(n) => n.node_type === 'folder' && n.decl_id === 'oxs:Video Input',
+		{ childFilter: videoInputChildVisible }
+	);
+	registerNodeInspectorMatcher(
+		'oxipital.video-input',
+		(n) => n.node_type === 'folder' && isComponent(n, 'VideoInput'),
+		{ childFilter: videoInputChildVisible }
+	);
 	registerNodeInspectorMatcher('oxipital.cameras', hasCameraController, { component: CameraInspector });
 	registerNodeInspectorMatcher(
 		'oxipital.camera-projection',

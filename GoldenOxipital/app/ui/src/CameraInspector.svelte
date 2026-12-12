@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Inspector of the Cameras object (MapGyver2-like): projection mode on top (common to every camera type), then
-	// the camera controller (type, lens, transition), then only the active type's rig. The rest stays below, folded.
+	// the camera controller (type, lens, transition), then only the active type's rig, then the video input (Spout / NDI)
+	// of the camera object. The rest stays below, folded.
 	import { appState, NodeInspector, type NodeInspectorComponentProps, type UiNodeDto } from 'golden_ui';
 	import { CAMERA_RIGS, cameraParts, componentValue } from './inspector';
 
@@ -29,6 +30,9 @@
 		{:else if typeof type === 'string'}
 			<div class="ox-note">No {type} camera in this scene.</div>
 		{/if}
+		{#each parts.videoInputs as input (input.node_id)}
+			<NodeInspector nodes={[input]} level={level + 1} />
+		{/each}
 		<button class="ox-others" onclick={() => (othersOpen = !othersOpen)}>{othersOpen ? '▾' : '▸'} Other objects</button>
 		{#if othersOpen}
 			{@render defaultChildren?.('', (child: UiNodeDto) => !shown.has(child.node_id))}
