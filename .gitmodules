@@ -1,3 +1,6 @@
 [submodule "Chataigne/modules/Oxipital"]
 	path = Chataigne/modules/Oxipital
 	url = https://github.com/Gamgie/Oxipital-Chataigne.git
+[submodule "GoldenOxipital/golden"]
+	path = GoldenOxipital/golden
+	url = https://github.com/Golden-Geek/GoldenCore.git

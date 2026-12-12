@@ -1,0 +1,20 @@
+[package]
+name = "GoldenOxipital"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+default-run = "GoldenOxipital"
+
+[lib]
+name = "golden_oxipital"
+
+[dependencies]
+golden_core.workspace = true
+serde = "1"
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+
+[build-dependencies]
+golden_codegen_support.workspace = true
+tauri-build = { version = "2", features = [] }

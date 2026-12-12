@@ -1,0 +1,34 @@
+[workspace]
+members = ["app"]
+exclude = ["golden"]
+default-members = ["app"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+authors = ["Gamgie"]
+license = "GPL-3.0-only"
+repository = "https://github.com/Gamgie/Oxipital-Live"
+
+[workspace.dependencies]
+golden_codegen_support = { path = "golden/crates/golden_core/support/codegen" }
+golden_core = { path = "golden/crates/golden_core" }
+serde_json = "1"
+
+[patch.crates-io]
+spout2-sys = { path = "golden/vendor/spout2-sys-0.1.1" }
+# Golden's WebView2 file-drop patch, as in Golden Core's own workspace.
+wry = { path = "golden/vendor/wry-0.57.4" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+opt-level = 1
+
+[profile.dev.package."*"]
+debug = false
