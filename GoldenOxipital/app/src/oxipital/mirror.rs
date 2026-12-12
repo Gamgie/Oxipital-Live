@@ -379,8 +379,11 @@ fn choices(node: &LiveNode, lists: &Lists) -> Vec<ParameterEnumOption> {
         .and_then(|list| lists.get(list))
         .cloned()
         .unwrap_or_default();
+    // A group cannot follow itself (as in Unity's Inspector): its GameObject is the segment before the component
+    let own = node.full_path.rsplit('/').nth(2).unwrap_or("");
+    let sanitized = |n: &str| n.replace(' ', "_").replace(['(', ')'], "");
     // The current value stays selectable before the list arrives (or once its group is gone)
-    let mut names = names;
+    let mut names: Vec<String> = names.into_iter().filter(|n| own.is_empty() || sanitized(n) != own).collect();
     if let Some(current) = node.first_value().and_then(Value::as_str) {
         if !names.iter().any(|n| n == current) {
             names.push(current.to_string());
@@ -843,6 +846,13 @@ mod tests {
         let choice = to_param(Kind::Choice, &json!("Orb Group 2"), &vec![]);
         assert_eq!(choice, ParamValue::Enum("Orb Group 2".into()));
         assert_eq!(from_param(Kind::Choice, &choice, &vec![]), Some(json!("Orb Group 2")));
+        let mut field = LiveNode::default();
+        field.full_path = "/Ballet/Orb_Groups/Orb_Group_2/OrbGroup/targetMasterBallet".into();
+        field.options = Some("balletNames".into());
+        field.value = Some(json!(["None"]));
+        let lists: Lists = [("balletNames".to_string(), vec!["None".into(), "Orb Group 1".into(), "Orb Group 2".into()])].into();
+        let ids: Vec<_> = choices(&field, &lists).into_iter().map(|o| o.variant_id).collect();
+        assert_eq!(ids, vec!["None", "Orb Group 1"]);
         let curve = json!({"keys": [[0, 0, 0, 0]], "pre": 8, "post": 8});
         let p = to_param(Kind::Curve, &curve, &vec![]);
         assert_eq!(from_param(Kind::Curve, &p, &vec![]), Some(curve));
