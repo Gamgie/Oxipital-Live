@@ -139,6 +139,8 @@ struct Runtime {
     /// A connection was made: the next full tree decides between restoring Golden's state and taking Unity's.
     restore_armed: bool,
     restore: Option<Restore>,
+    /// Lists of allowed strings from Unity (`LISTS`), the choices of dropdown fields.
+    lists: mirror::Lists,
     /// Position stream for the 3D view
     frame: SharedFrame,
     stream_groups: Vec<String>,
@@ -414,6 +416,15 @@ impl OxipitalEngine {
                 self.unity.set(ctx, format!("{name}, protocol {protocol}"));
                 // The 3D view panel asks for the stream itself; nothing to do here.
             }
+            "LISTS" => {
+                if let Ok(lists) = serde_json::from_value::<mirror::Lists>(data) {
+                    if lists != self.runtime.lists {
+                        self.runtime.lists = lists;
+                        // Reconcile updates the dropdowns' options
+                        self.runtime.rebuild.get_or_insert(false);
+                    }
+                }
+            }
             "STREAM_LAYOUT" => {
                 self.runtime.stream_groups = data
                     .get("groups")
@@ -521,6 +532,7 @@ impl OxipitalEngine {
                 snapshot,
                 pull,
                 prune: self.runtime.restore.is_none(),
+                lists: &self.runtime.lists,
                 edits: EditQueue::new(),
             };
             plan.reconcile(scene, tree);

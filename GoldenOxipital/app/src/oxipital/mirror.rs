@@ -12,7 +12,8 @@ use golden_core::node::{
     gradient_from_snapshot,
 };
 use golden_core::parameter::{
-    ParamValue, Parameter, ParameterChangeCheck, ParameterConstraints, ParameterEnumOption,
+    ParamValue, Parameter, ParameterChangeCheck, ParameterConstraints, ParameterEnumDomainPolicy,
+    ParameterEnumOption,
     ParameterEventBehaviour, RangeConstraint,
 };
 use golden_core::process_ctx::ProcessTreeSnapshot;
@@ -39,10 +40,18 @@ pub enum Kind {
     Gradient,
     Curve,
     Trigger,
+    /// A string chosen from a list Unity sends apart (`OXI_OPTIONS`, e.g. the ballet names): a dropdown.
+    Choice,
 }
+
+/// Lists of allowed strings by name (`LISTS`), e.g. `balletNames`.
+pub type Lists = HashMap<String, Vec<String>>;
 
 impl Kind {
     pub fn of(node: &LiveNode) -> Kind {
+        if node.options.is_some() {
+            return Kind::Choice;
+        }
         match node.kind.as_deref() {
             Some("float") => Kind::Float,
             Some("int") => Kind::Int,
@@ -128,6 +137,12 @@ pub fn to_param(kind: Kind, value: &Value, enums: &EnumList) -> ParamValue {
         ),
         // No vector4 or curve parameter type in Golden: edited as their JSON text
         Kind::Vector4 | Kind::Curve | Kind::Gradient => ParamValue::Str(value.to_string()),
+        Kind::Choice => ParamValue::Enum(
+            value
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| value.to_string()),
+        ),
         Kind::Trigger => ParamValue::Trigger(),
     }
 }
@@ -157,7 +172,7 @@ pub fn from_param(kind: Kind, value: &ParamValue, enums: &EnumList) -> Option<Va
         (Kind::Color, ParamValue::Color(r, g, b, a)) => {
             json!([round6(*r), round6(*g), round6(*b), round6(*a)])
         }
-        (Kind::Text, ParamValue::Str(s)) => json!(s),
+        (Kind::Text, ParamValue::Str(s)) | (Kind::Choice, ParamValue::Enum(s)) => json!(s),
         (Kind::Vector4 | Kind::Curve, ParamValue::Str(s)) => serde_json::from_str(s).ok()?,
         _ => return None,
     })
@@ -357,7 +372,33 @@ fn options(enums: &EnumList) -> Vec<ParameterEnumOption> {
         .collect()
 }
 
-fn constraints(node: &LiveNode, kind: Kind) -> ParameterConstraints {
+fn choices(node: &LiveNode, lists: &Lists) -> Vec<ParameterEnumOption> {
+    let names = node
+        .options
+        .as_ref()
+        .and_then(|list| lists.get(list))
+        .cloned()
+        .unwrap_or_default();
+    // The current value stays selectable before the list arrives (or once its group is gone)
+    let mut names = names;
+    if let Some(current) = node.first_value().and_then(Value::as_str) {
+        if !names.iter().any(|n| n == current) {
+            names.push(current.to_string());
+        }
+    }
+    names
+        .into_iter()
+        .map(|name| ParameterEnumOption {
+            variant_id: name.clone(),
+            value: ParamValue::Enum(name.clone()),
+            label: name,
+            tags: Vec::new(),
+            ordering: None,
+        })
+        .collect()
+}
+
+fn constraints(node: &LiveNode, kind: Kind, lists: &Lists) -> ParameterConstraints {
     let mut c = ParameterConstraints::default();
     if matches!(kind, Kind::Float | Kind::Int) {
         if let Some(first) = node
@@ -375,6 +416,10 @@ fn constraints(node: &LiveNode, kind: Kind) -> ParameterConstraints {
     if kind == Kind::Enum {
         c.enum_options = options(&enum_list(node)).into();
     }
+    if kind == Kind::Choice {
+        c.enum_options = choices(node, lists).into();
+        c.enum_domain = Some(ParameterEnumDomainPolicy::Open);
+    }
     c
 }
 
@@ -383,7 +428,7 @@ fn default_value(kind: Kind) -> Value {
         Kind::Vector2 => json!([0, 0]),
         Kind::Vector3 => json!([0, 0, 0]),
         Kind::Vector4 | Kind::Color => json!([0, 0, 0, 1]),
-        Kind::Text => json!(""),
+        Kind::Text | Kind::Choice => json!(""),
         Kind::Gradient => {
             json!({"mode": 0, "colors": [[0, 1, 1, 1], [1, 1, 1, 1]], "alphas": [[0, 1], [1, 1]]})
         }
@@ -396,7 +441,7 @@ fn read_only(node: &LiveNode) -> bool {
     node.access == Some(1)
 }
 
-fn parameter_tree(name: &str, node: &LiveNode) -> NodeTree {
+fn parameter_tree(name: &str, node: &LiveNode, lists: &Lists) -> NodeTree {
     let kind = Kind::of(node);
     let value = node
         .first_value()
@@ -425,7 +470,7 @@ fn parameter_tree(name: &str, node: &LiveNode) -> NodeTree {
         param.node_data_mut().meta.description = Some(description.clone());
     }
     param.read_only = read_only(node);
-    param.constraints = constraints(node, kind);
+    param.constraints = constraints(node, kind, lists);
     if kind == Kind::Trigger {
         param.event_behaviour = ParameterEventBehaviour::Append;
     }
@@ -454,7 +499,7 @@ fn is_manager(node: &LiveNode) -> bool {
     })
 }
 
-fn container_tree(name: &str, node: &LiveNode) -> NodeTree {
+fn container_tree(name: &str, node: &LiveNode, lists: &Lists) -> NodeTree {
     let mut folder = Folder::new_schema_owned(label(name));
     folder.node_data_mut().meta.decl_id = DeclId(format!("{NODE}{name}"));
     let mut tree = NodeTree::new(folder);
@@ -468,9 +513,9 @@ fn container_tree(name: &str, node: &LiveNode) -> NodeTree {
     }
     for (child_name, child) in &node.contents {
         tree.push_child(if child.is_parameter() {
-            parameter_tree(child_name, child)
+            parameter_tree(child_name, child, lists)
         } else {
-            container_tree(child_name, child)
+            container_tree(child_name, child, lists)
         });
     }
     tree
@@ -500,6 +545,7 @@ pub struct Plan<'a> {
     /// Remove the nodes Unity does not have. Off while Golden restores its state on a connection: its groups
     /// come back in Unity once their manager's count has been sent.
     pub prune: bool,
+    pub lists: &'a Lists,
     pub edits: EditQueue,
 }
 
@@ -558,7 +604,7 @@ impl Plan<'_> {
                     Some(existing) if same_shape(self.snapshot, existing, child) => {
                         self.update_parameter(existing, child)
                     }
-                    _ => self.insert(id, parameter_tree(name, child)),
+                    _ => self.insert(id, parameter_tree(name, child, self.lists)),
                 }
             } else {
                 match self
@@ -566,7 +612,7 @@ impl Plan<'_> {
                     .find_child_by_decl_id(id, &format!("{NODE}{name}"))
                 {
                     Some(existing) => self.contents(existing, child),
-                    None => self.insert(id, container_tree(name, child)),
+                    None => self.insert(id, container_tree(name, child, self.lists)),
                 }
             }
         }
@@ -585,7 +631,7 @@ impl Plan<'_> {
             }
             return;
         }
-        let expected = constraints(node, kind);
+        let expected = constraints(node, kind, self.lists);
         if existing.param_constraints.as_ref() != Some(&expected) {
             self.edits.push_from(
                 self.source,
@@ -794,6 +840,9 @@ mod tests {
             from_param(Kind::Bool, &ParamValue::Bool(false), &vec![]),
             Some(json!(0))
         );
+        let choice = to_param(Kind::Choice, &json!("Orb Group 2"), &vec![]);
+        assert_eq!(choice, ParamValue::Enum("Orb Group 2".into()));
+        assert_eq!(from_param(Kind::Choice, &choice, &vec![]), Some(json!("Orb Group 2")));
         let curve = json!({"keys": [[0, 0, 0, 0]], "pre": 8, "post": 8});
         let p = to_param(Kind::Curve, &curve, &vec![]);
         assert_eq!(from_param(Kind::Curve, &p, &vec![]), Some(curve));

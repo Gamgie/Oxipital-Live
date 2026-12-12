@@ -20,6 +20,8 @@ pub struct LiveNode {
     pub range: Option<Value>,
     pub enums: Option<Value>,
     pub description: Option<String>,
+    /// Name of a list of allowed strings (`OXI_OPTIONS`), sent apart in `LISTS`.
+    pub options: Option<String>,
 }
 
 impl LiveNode {
@@ -132,6 +134,7 @@ impl<'de> Visitor<'de> for NodeVisitor {
                 "RANGE" => node.range = Some(map.next_value()?),
                 "OXI_ENUM" => node.enums = Some(map.next_value()?),
                 "DESCRIPTION" => node.description = Some(map.next_value()?),
+                "OXI_OPTIONS" => node.options = Some(map.next_value()?),
                 _ => {
                     map.next_value::<IgnoredAny>()?;
                 }
