@@ -13,7 +13,10 @@ def snap():
 def find(by,*decls):
     cur=[n for n in by.values() if n['decl_id']=='scene'][0] if decls[0].startswith('ox') else [n for n in by.values() if n['node_type']=='oxipital_engine'][0]
     for d in decls:
-        cur=next(by[c] for c in cur.get('children',[]) if by[c]['decl_id']==d)
+        kids=cur.get('children',[])
+        # fields can sit in a section folder (C# [Header])
+        kids=kids+[g for c in kids if by[c]['decl_id'].startswith('oxs:') for g in by[c].get('children',[])]
+        cur=next(by[c] for c in kids if by[c]['decl_id']==d)
     return cur
 def val(n): return n['data']['param']['value']
 def unity(path): return json.loads(urllib.request.urlopen('http://127.0.0.1:9020'+path).read())['VALUE'][0]

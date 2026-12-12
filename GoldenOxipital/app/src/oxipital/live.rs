@@ -22,6 +22,10 @@ pub struct LiveNode {
     pub description: Option<String>,
     /// Name of a list of allowed strings (`OXI_OPTIONS`), sent apart in `LISTS`.
     pub options: Option<String>,
+    /// The C# `[Header]` the field is under (`OXI_HEADER`): its section in the inspector.
+    pub header: Option<String>,
+    /// A section folder made by Golden Oxipital (not a Unity object): it adds no segment to the addresses.
+    pub section: bool,
 }
 
 impl LiveNode {
@@ -135,6 +139,7 @@ impl<'de> Visitor<'de> for NodeVisitor {
                 "OXI_ENUM" => node.enums = Some(map.next_value()?),
                 "DESCRIPTION" => node.description = Some(map.next_value()?),
                 "OXI_OPTIONS" => node.options = Some(map.next_value()?),
+                "OXI_HEADER" => node.header = Some(map.next_value()?),
                 _ => {
                     map.next_value::<IgnoredAny>()?;
                 }

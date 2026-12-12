@@ -535,7 +535,7 @@ impl OxipitalEngine {
                 lists: &self.runtime.lists,
                 edits: EditQueue::new(),
             };
-            plan.reconcile(scene, tree);
+            plan.reconcile(scene, &mirror::sectioned(tree));
             let mut edits = plan.edits;
             let receipt = edits.completion();
             let edits = edits.drain();
@@ -550,7 +550,7 @@ impl OxipitalEngine {
         if self.runtime.bind_dirty {
             self.runtime.bind_dirty = false;
             if let Some(tree) = &self.runtime.tree {
-                self.runtime.bindings = mirror::bind(snapshot, scene, tree);
+                self.runtime.bindings = mirror::bind(snapshot, scene, &mirror::sectioned(tree));
                 for (path, node) in &self.runtime.bindings.by_path {
                     if self.runtime.bindings.gradients.contains_key(node) {
                         if let Some(value) = tree.find(path).and_then(LiveNode::first_value) {

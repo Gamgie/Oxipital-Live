@@ -22,6 +22,8 @@ use std::collections::HashMap;
 
 pub const NODE: &str = "oxn:";
 pub const PARAM: &str = "oxp:";
+/// A section of a component's inspector: the fields under one C# `[Header]`.
+pub const SECTION: &str = "oxs:";
 pub const ADD: &str = "ox_add";
 pub const REMOVE: &str = "ox_remove";
 const GRADIENT_STOP: &str = "gradient_stop";
@@ -359,6 +361,57 @@ pub fn label(name: &str) -> String {
 
 // ------------------------------------------------------------------------------------------------ building
 
+/// The tree as the console shows it: in each component, the fields under a C# `[Header]` go into a section folder
+/// named after it (in the Inspector's order); fields above the first header stay on top. Addresses are unchanged
+/// (sections add no segment).
+pub fn sectioned(node: &LiveNode) -> LiveNode {
+    let mut out = node.clone();
+    out.contents.clear();
+    let component = node.kind.as_deref() == Some("component");
+    let mut sections: Vec<(String, LiveNode)> = Vec::new();
+    for (name, child) in &node.contents {
+        match (&child.header, component && child.is_parameter()) {
+            (Some(header), true) => {
+                let index = match sections.iter().position(|(h, _)| h == header) {
+                    Some(i) => i,
+                    None => {
+                        let mut section = LiveNode::default();
+                        section.section = true;
+                        section.full_path = node.full_path.clone();
+                        sections.push((header.clone(), section));
+                        // Keep the section where its first field was
+                        out.contents.push((format!("{SECTION}{header}"), LiveNode::default()));
+                        sections.len() - 1
+                    }
+                };
+                sections[index].1.contents.push((name.clone(), child.clone()));
+            }
+            _ => out.contents.push((
+                name.clone(),
+                if child.is_parameter() { child.clone() } else { sectioned(child) },
+            )),
+        }
+    }
+    for (key, slot) in out.contents.iter_mut() {
+        if let Some(header) = key.strip_prefix(SECTION) {
+            let header = header.to_string();
+            if let Some((_, section)) = sections.iter().find(|(h, _)| *h == header) {
+                *slot = section.clone();
+                *key = header;
+            }
+        }
+    }
+    out
+}
+
+fn container_decl(name: &str, node: &LiveNode) -> String {
+    if node.section {
+        format!("{SECTION}{name}")
+    } else {
+        format!("{NODE}{name}")
+    }
+}
+
 fn options(enums: &EnumList) -> Vec<ParameterEnumOption> {
     enums
         .iter()
@@ -498,13 +551,16 @@ fn trigger(label: &str, decl: &str, description: &str) -> NodeTree {
 fn is_manager(node: &LiveNode) -> bool {
     node.contents.iter().any(|(_, child)| {
         child.kind.as_deref() == Some("component")
-            && child.child("count").is_some_and(LiveNode::is_parameter)
+            && (child.child("count").is_some_and(LiveNode::is_parameter)
+                || child.contents.iter().any(|(_, section)| {
+                    section.section && section.child("count").is_some_and(LiveNode::is_parameter)
+                }))
     })
 }
 
 fn container_tree(name: &str, node: &LiveNode, lists: &Lists) -> NodeTree {
-    let mut folder = Folder::new_schema_owned(label(name));
-    folder.node_data_mut().meta.decl_id = DeclId(format!("{NODE}{name}"));
+    let mut folder = Folder::new_schema_owned(if node.section { name.to_string() } else { label(name) });
+    folder.node_data_mut().meta.decl_id = DeclId(container_decl(name, node));
     let mut tree = NodeTree::new(folder);
     if is_manager(node) {
         tree.push_child(trigger("Add", ADD, "Adds one item (count + 1)."));
@@ -574,9 +630,11 @@ impl Plan<'_> {
             // A node Unity does not have (yet) is kept while restoring; one whose type changed is replaced.
             let keep = if let Some(name) = existing.decl_id.strip_prefix(NODE) {
                 match node.child(name) {
-                    Some(c) => !c.is_parameter(),
+                    Some(c) => !c.is_parameter() && !c.section,
                     None => !self.prune,
                 }
+            } else if let Some(name) = existing.decl_id.strip_prefix(SECTION) {
+                node.child(name).is_some_and(|c| c.section)
             } else if let Some(name) = existing.decl_id.strip_prefix(PARAM) {
                 match node.child(name) {
                     Some(c) => c.is_parameter() && same_shape(self.snapshot, child, c),
@@ -612,7 +670,7 @@ impl Plan<'_> {
             } else {
                 match self
                     .snapshot
-                    .find_child_by_decl_id(id, &format!("{NODE}{name}"))
+                    .find_child_by_decl_id(id, &container_decl(name, child))
                 {
                     Some(existing) => self.contents(existing, child),
                     None => self.insert(id, container_tree(name, child, self.lists)),
@@ -805,8 +863,10 @@ fn bind_node(
                     writable: !read_only(child) && kind != Kind::Trigger,
                 },
             );
-        } else if let Some(container) = snapshot.find_child_by_decl_id(id, &format!("{NODE}{name}"))
+        } else if let Some(container) = snapshot.find_child_by_decl_id(id, &container_decl(name, child))
         {
+            // A section adds no segment to the addresses
+            let child_path = if child.section { path.to_string() } else { child_path };
             bind_node(snapshot, container, child, &child_path, b);
         }
     }
@@ -856,6 +916,34 @@ mod tests {
         let curve = json!({"keys": [[0, 0, 0, 0]], "pre": 8, "post": 8});
         let p = to_param(Kind::Curve, &curve, &vec![]);
         assert_eq!(from_param(Kind::Curve, &p, &vec![]), Some(curve));
+    }
+
+    #[test]
+    fn sections() {
+        let param = |header: Option<&str>| LiveNode {
+            type_tag: Some("f".into()),
+            kind: Some("float".into()),
+            header: header.map(str::to_string),
+            ..Default::default()
+        };
+        let component = LiveNode {
+            kind: Some("component".into()),
+            contents: vec![
+                ("count".into(), param(None)),
+                ("life".into(), param(Some("Emission"))),
+                ("color".into(), param(Some("Appearance"))),
+                ("rate".into(), param(Some("Emission"))),
+            ],
+            ..Default::default()
+        };
+        let root = LiveNode { contents: vec![("OrbGroup".into(), component)], ..Default::default() };
+        let view = sectioned(&root);
+        let c = view.child("OrbGroup").unwrap();
+        let names: Vec<_> = c.contents.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, vec!["count", "Emission", "Appearance"]);
+        let emission: Vec<_> = c.child("Emission").unwrap().contents.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(emission, vec!["life", "rate"]);
+        assert!(c.child("Emission").unwrap().section);
     }
 
     #[test]

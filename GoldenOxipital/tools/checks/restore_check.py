@@ -14,7 +14,10 @@ def snap():
 def find(by, *decls):
     cur = [n for n in by.values() if n['decl_id'] == 'scene'][0]
     for d in decls:
-        cur = next(by[c] for c in cur.get('children', []) if by[c]['decl_id'] == d)
+        kids = cur.get('children', [])
+        # fields can sit in a section folder (C# [Header])
+        kids = kids + [g for c in kids if by[c]['decl_id'].startswith('oxs:') for g in by[c].get('children', [])]
+        cur = next(by[c] for c in kids if by[c]['decl_id'] == d)
     return cur
 def setp(node, value): return req('/api/ui/intent', {"kind": "setParam", "node": node['node_id'], "value": value, "behaviour": "Coalesce"}, tok)
 def unity(path): return json.loads(urllib.request.urlopen('http://127.0.0.1:9020' + path).read())['VALUE'][0]
