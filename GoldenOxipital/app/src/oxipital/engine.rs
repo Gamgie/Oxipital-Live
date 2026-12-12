@@ -96,7 +96,10 @@ fn one(path: String, value: Value) -> Value {
         new_name: String = String::new() (label = "Save As", description = "Name for Save. Empty: overwrite the selected preset.");
         load: ParamValue = ParamValue::Trigger() (label = "Load");
         save: ParamValue = ParamValue::Trigger() (label = "Save");
-        delete: ParamValue = ParamValue::Trigger() (label = "Delete");
+        delete: ParamValue = ParamValue::Trigger() (label = "Delete", description = "Deletes the selected preset (or an empty folder, \"Act 1/\").");
+        snapshot: ParamValue = ParamValue::Trigger() (label = "Snapshot", description = "New thumbnail of the selected preset: a small screenshot of Unity's Game view.");
+        new_folder: ParamValue = ParamValue::Trigger() (label = "New Folder", description = "Creates the folder named in Save As (\"Act 1\", \"Act 1/Part A\").");
+        move_preset: ParamValue = ParamValue::Trigger() (label = "Move", description = "Moves the selected preset into the folder named in Save As (ending with /, \"/\" = top), or renames it to that name.");
         last: String = String::new() (label = "Last", read_only = true);
     }
     folder(view, label = "3D View") {
@@ -144,6 +147,16 @@ struct Runtime {
     /// Position stream for the 3D view
     frame: SharedFrame,
     stream_groups: Vec<String>,
+    /// Presets as Unity lists them, with their thumbnails, for the Presets panel.
+    shelf: PresetShelf,
+}
+
+#[derive(Default)]
+struct PresetShelf {
+    folders: Vec<String>,
+    presets: Vec<Value>,
+    /// name → (stamp, base64 JPEG)
+    thumbnails: HashMap<String, (String, String)>,
 }
 
 impl OxipitalEngine {
@@ -159,6 +172,71 @@ impl OxipitalEngine {
             Err(_) => (0, String::new()),
         };
         json!({ "groups": self.runtime.stream_groups, "sequence": sequence, "frame": frame, "connected": self.connected.get() })
+    }
+
+    /// The Presets panel's view: `{"connected", "selected", "folders", "presets": [{"name", "scope", "saved",
+    /// "thumbnail": stamp}]}`; `thumbnail` is only there once Golden has the picture (see `thumbnail`).
+    pub fn presets_snapshot(&self) -> Value {
+        let presets: Vec<Value> = self
+            .runtime
+            .shelf
+            .presets
+            .iter()
+            .map(|p| {
+                let mut p = p.clone();
+                let name = p.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
+                match self.runtime.shelf.thumbnails.get(&name) {
+                    Some((stamp, _)) => p["thumbnail"] = json!(stamp),
+                    None => {
+                        if let Some(o) = p.as_object_mut() {
+                            o.remove("thumbnail");
+                        }
+                    }
+                }
+                p
+            })
+            .collect();
+        json!({
+            "connected": self.connected.get(),
+            "selected": self.preset.get_ref().as_str(),
+            "time": self.time.get(),
+            "folders": self.runtime.shelf.folders,
+            "presets": presets,
+        })
+    }
+
+    /// `{"stamp", "jpeg": base64}` of a preset's thumbnail.
+    pub fn thumbnail(&self, name: &str) -> Option<Value> {
+        self.runtime
+            .shelf
+            .thumbnails
+            .get(name)
+            .map(|(stamp, jpeg)| json!({ "stamp": stamp, "jpeg": jpeg }))
+    }
+
+    fn receive_preset_list(&mut self, data: &Value) {
+        let items = data.as_array().cloned().unwrap_or_default();
+        let (folders, presets): (Vec<Value>, Vec<Value>) = items
+            .into_iter()
+            .partition(|i| i.get("folder").and_then(Value::as_bool).unwrap_or(false));
+        let name_of = |v: &Value| v.get("name").and_then(Value::as_str).map(str::to_string);
+        let names: Vec<String> = presets.iter().filter_map(name_of).collect();
+        // Ask for the thumbnails that are new or changed, forget those of deleted presets
+        for p in &presets {
+            let (Some(name), Some(stamp)) = (name_of(p), p.get("thumbnail").and_then(Value::as_str)) else {
+                continue;
+            };
+            if self.runtime.shelf.thumbnails.get(&name).map(|(s, _)| s.as_str()) != Some(stamp) {
+                self.send("PRESET_THUMBNAIL", json!({ "name": name }));
+            }
+        }
+        self.runtime
+            .shelf
+            .thumbnails
+            .retain(|name, _| names.contains(name));
+        self.runtime.shelf.folders = folders.iter().filter_map(name_of).collect();
+        self.runtime.shelf.presets = presets;
+        self.runtime.preset_catalog = Some(names);
     }
 
     fn wake(&self) {
@@ -381,17 +459,12 @@ impl OxipitalEngine {
                     }
                 }
             }
-            "PRESET_LIST" => {
-                let names = data
-                    .as_array()
-                    .map(|items| {
-                        items
-                            .iter()
-                            .filter_map(|i| i.get("name")?.as_str().map(str::to_string))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                self.runtime.preset_catalog = Some(names);
+            "PRESET_LIST" => self.receive_preset_list(&data),
+            "PRESET_THUMBNAIL" => {
+                let field = |k: &str| data.get(k).and_then(Value::as_str).map(str::to_string);
+                if let (Some(name), Some(stamp), Some(jpeg)) = (field("name"), field("stamp"), field("jpeg")) {
+                    self.runtime.shelf.thumbnails.insert(name, (stamp, jpeg));
+                }
             }
             "PRESET_SAVED" | "PRESET_LOADING" => {
                 let verb = if command == "PRESET_SAVED" {
@@ -675,6 +748,29 @@ impl OxipitalEngine {
         } else if param == self.delete.id() {
             if selected != NO_PRESET {
                 self.send("PRESET_DELETE", json!({ "name": selected }));
+            }
+        } else if param == self.snapshot.id() {
+            if selected != NO_PRESET {
+                self.send("PRESET_SNAPSHOT", json!({ "name": selected }));
+            }
+        } else if param == self.new_folder.id() {
+            let name = self.new_name.get_ref().trim().trim_matches('/').to_string();
+            if !name.is_empty() {
+                self.send("PRESET_FOLDER", json!({ "name": name }));
+            }
+        } else if param == self.move_preset.id() {
+            let dest = self.new_name.get_ref().trim().to_string();
+            if selected != NO_PRESET && !dest.is_empty() {
+                let to = if dest.ends_with('/') {
+                    let folder = dest.trim_matches('/');
+                    let base = selected.rsplit('/').next().unwrap_or(&selected);
+                    if folder.is_empty() { base.to_string() } else { format!("{folder}/{base}") }
+                } else {
+                    dest
+                };
+                if to != selected {
+                    self.send("PRESET_MOVE", json!({ "name": selected, "to": to }));
+                }
             }
         } else {
             return false;

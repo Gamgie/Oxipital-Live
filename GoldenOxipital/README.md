@@ -30,6 +30,11 @@ branche `GoldenOxipital`, protocole dans `Live/PROTOCOL.md`) et reproduit toute 
 - **Presets** (dossier *Presets* du nœud *Oxipital Engine*) : liste des presets du moteur, chargement avec un temps
   d'interpolation, point de bascule des valeurs discrètes et courbe (smooth / linear), sauvegarde (*Save As*), suppression,
   portée `/` (scène) ou chemin d'un groupe.
+- **Panneau Presets** (onglet à côté de la vue 3D) : grille des presets avec leur vignette, rangés en dossiers (fil
+  d'Ariane, tuile *..* pour remonter). Clic : chargement avec le temps du dossier *Presets*. *Save* enregistre la scène
+  dans le dossier ouvert, avec une vignette (capture très basse résolution de la Game view de Unity) ; 📷 refait la
+  vignette ; ✕ supprime (deux clics) ; glisser une vignette sur un dossier ou sur *..* la déplace ; *+ Folder* crée un
+  dossier. Les mêmes actions existent dans le dossier *Presets* du moteur (*Snapshot*, *New Folder*, *Move*).
 - **Vue 3D** (panneau *Oxipital View*) : position, intensité et taille de chaque danseur, et la caméra Unity avec son
   champ de vision, en temps réel (jusqu'à 30 images/s). Clic sur la légende ou double-clic sur un point : sélectionne le
   groupe dans l'inspecteur.

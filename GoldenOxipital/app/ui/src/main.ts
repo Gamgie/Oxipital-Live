@@ -3,6 +3,7 @@ import MainWindow from 'golden_ui/components/app/MainWindow.svelte';
 import type { PanelSpawnRequest, UserPanelDefinitionMap } from 'golden_ui';
 import type { UiDiscoveryDto } from 'golden_ui/generated/rust_protocol/UiDiscoveryDto';
 import View3D from './View3D.svelte';
+import PresetsPanel from './PresetsPanel.svelte';
 import { registerOxipitalInspectors } from './inspector';
 
 registerOxipitalInspectors();
@@ -18,6 +19,11 @@ const userPanels: UserPanelDefinitionMap = {
 		title: '3D View',
 		description: 'Dancers of the Oxipital scene, live from Unity.',
 		component: View3D
+	},
+	oxipitalPresets: {
+		title: 'Presets',
+		description: 'Presets of the Oxipital scene, with thumbnails and folders.',
+		component: PresetsPanel
 	}
 };
 
@@ -25,6 +31,7 @@ const userPanels: UserPanelDefinitionMap = {
 const initialPanels: PanelSpawnRequest[] = [
 	{ panelId: 'outliner', panelType: 'outliner', initialWidth: 16 * rem, maximumWidth: 30 * rem },
 	{ panelId: 'view3d', panelType: 'oxipitalView', position: { referencePanelId: 'outliner', direction: 'right' } },
+	{ panelId: 'presets', panelType: 'oxipitalPresets', position: { referencePanelId: 'view3d', direction: 'within' }, inactive: true },
 	{ panelId: 'dashboard', panelType: 'dashboard', position: { referencePanelId: 'view3d', direction: 'within' }, inactive: true },
 	{
 		panelId: 'logger',

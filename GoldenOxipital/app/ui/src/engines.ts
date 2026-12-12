@@ -95,3 +95,44 @@ export async function pollStream(
 	);
 	return value as { groups: string[]; sequence: number; frame: string; connected: boolean };
 }
+
+// ---------------------------------------------------------------- presets panel
+
+async function appQuery(operation: string, payload: unknown): Promise<unknown> {
+	const s = session() as unknown as {
+		invokeAppOperation?: (request: unknown, applied?: unknown, options?: unknown) => Promise<unknown>;
+	};
+	if (!s?.invokeAppOperation) return null;
+	return s.invokeAppOperation(
+		{ kind: 'invokeAppOperation', namespace: 'oxipital', operation, payload },
+		undefined,
+		{ activity: 'background' }
+	);
+}
+
+export interface PresetEntry {
+	name: string;
+	scope: string;
+	saved: string;
+	thumbnail?: string;
+}
+
+export interface PresetShelf {
+	connected: boolean;
+	selected: string;
+	time: number;
+	folders: string[];
+	presets: PresetEntry[];
+}
+
+export const queryPresets = (engineId: number) => appQuery('presets', { engine: engineId }) as Promise<PresetShelf | null>;
+
+export const queryThumbnail = (engineId: number, name: string) =>
+	appQuery('thumbnail', { engine: engineId, name }) as Promise<{ stamp: string; jpeg: string } | null>;
+
+/** Node id of a parameter of an engine's Presets folder (`preset`, `time`, `new_name`, `load`, ...). */
+export function presetParam(engineId: number, key: string): number | undefined {
+	const all = nodes();
+	if (!all) return undefined;
+	return childByDecl(all, childByDecl(all, all.get(engineId), 'presets'), `presets/${key}`)?.node_id;
+}
