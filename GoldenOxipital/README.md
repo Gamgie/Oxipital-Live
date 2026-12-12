@@ -22,6 +22,10 @@ branche `GoldenOxipital`, protocole dans `Live/PROTOCOL.md`) et reproduit toute 
   (champ `forceType` du groupe).
 - **Sections** : les paramètres de chaque composant sont rangés en sections repliables, une par `[Header]` du script C#.
   Une force d'un type donné n'affiche que *General Parameters* et la section de son type (toutes en *Standard*).
+- **Caméra** : l'inspecteur de l'objet *Cameras* montre en haut la projection (seules les sections du mode choisi), puis le
+  contrôleur (type, objectif, transition), puis uniquement les réglages du type actif (Orbital, Spaceship, Sensor = SOMI,
+  Spline, Manual). *Manual* place la caméra à la main (position, rotation, lissage). Les autres objets restent sous
+  *Other objects*.
 - **Dégradés** : les dégradés Unity (ex. couleur sur la vie) sont des dégradés Golden éditables (8 clés au plus).
 - **Presets** (dossier *Presets* du nœud *Oxipital Engine*) : liste des presets du moteur, chargement avec un temps
   d'interpolation, point de bascule des valeurs discrètes et courbe (smooth / linear), sauvegarde (*Save As*), suppression,
