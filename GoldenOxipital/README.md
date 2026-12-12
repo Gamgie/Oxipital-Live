@@ -10,7 +10,13 @@ branche `GoldenOxipital`, protocole dans `Live/PROTOCOL.md`) et reproduit toute 
   lumières, caméras, etc.) devient un dossier, chaque champ public un paramètre (float, int, bool, enum, vec2/vec3,
   couleur HDR, texte), chaque méthode publique un bouton. Les adresses sont celles d'OSCQuery/Chataigne.
 - **Liaison dans les deux sens** : une modification dans la console part vers Unity ; une valeur que Unity change elle-même
-  (preset, Timeline, script) revient dans la console. Les nœuds gardent leur identité quand la scène change.
+  (preset, Timeline, script, valeur qui oscille, nombre de particules) revient dans la console en direct. Les nœuds gardent
+  leur identité quand la scène change.
+- **La console est maître au démarrage** : quand Unity (re)démarre, ou à la première connexion d'un projet Golden Oxipital
+  qui connaît déjà la scène, la console renvoie ses valeurs à Unity, `count` des managers compris : les groupes manquants
+  sont recréés puis reçoivent leurs valeurs à mesure qu'ils apparaissent. Seuls les champs que la console ne connaît pas
+  encore prennent la valeur de Unity. Trois secondes après le dernier groupe recréé, ce que Unity n'a toujours pas est
+  retiré de la console. Un projet vide (première fois) prend au contraire tout de Unity.
 - **Groupes à la volée** : sur chaque manager (composant qui a un `count`), les boutons *Add* / *Remove* ajoutent ou
   retirent un groupe ; le miroir suit.
 - **Dégradés** : les dégradés Unity (ex. couleur sur la vie) sont des dégradés Golden éditables (8 clés au plus).
@@ -52,9 +58,10 @@ Côté Unity : ajouter le composant *Oxipital > Live Server* dans la scène (por
 
 ## MIDI et contrôleurs
 
-Golden Oxipital expose son propre serveur OSCQuery sur le port **44000** (Chataigne2 utilise 42000, MapGyver 43000).
-Chataigne peut donc piloter la console par ce port, ou continuer à piloter Unity directement (port 8999) : les deux
-coexistent, et toute valeur changée par Chataigne côté Unity remonte dans la console.
+Golden Oxipital a son propre serveur OSCQuery, port **44000** par défaut (Chataigne2 utilise 42000, MapGyver 43000), à
+activer dans *Preferences > OSCQuery* (constaté désactivé au premier lancement). Chataigne peut alors piloter la console,
+ou continuer à piloter Unity directement (port 8999) : les deux coexistent, et toute valeur changée par Chataigne côté
+Unity remonte dans la console.
 
 ## Limites connues
 

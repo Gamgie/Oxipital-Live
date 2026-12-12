@@ -497,6 +497,9 @@ pub struct Plan<'a> {
     pub snapshot: &'a ProcessTreeSnapshot,
     /// Take Unity's values for existing nodes too (on connection). Otherwise only new nodes get values.
     pub pull: bool,
+    /// Remove the nodes Unity does not have. Off while Golden restores its state on a connection: its groups
+    /// come back in Unity once their manager's count has been sent.
+    pub prune: bool,
     pub edits: EditQueue,
 }
 
@@ -519,13 +522,19 @@ impl Plan<'_> {
             let Some(existing) = self.snapshot.node(child) else {
                 continue;
             };
+            // A node Unity does not have (yet) is kept while restoring; one whose type changed is replaced.
             let keep = if let Some(name) = existing.decl_id.strip_prefix(NODE) {
-                node.child(name).is_some_and(|c| !c.is_parameter())
+                match node.child(name) {
+                    Some(c) => !c.is_parameter(),
+                    None => !self.prune,
+                }
             } else if let Some(name) = existing.decl_id.strip_prefix(PARAM) {
-                node.child(name)
-                    .is_some_and(|c| c.is_parameter() && same_shape(self.snapshot, child, c))
+                match node.child(name) {
+                    Some(c) => c.is_parameter() && same_shape(self.snapshot, child, c),
+                    None => !self.prune,
+                }
             } else if existing.decl_id == ADD || existing.decl_id == REMOVE {
-                is_manager(node)
+                is_manager(node) || !self.prune
             } else {
                 true
             };
@@ -691,6 +700,8 @@ pub struct Bound {
     pub path: String,
     pub kind: Kind,
     pub enums: EnumList,
+    /// Not read-only in Unity and not a trigger: Golden may send its value (restore on connection).
+    pub writable: bool,
 }
 
 #[derive(Default)]
@@ -742,6 +753,7 @@ fn bind_node(
                     path: child_path,
                     kind,
                     enums: enum_list(child),
+                    writable: !read_only(child) && kind != Kind::Trigger,
                 },
             );
         } else if let Some(container) = snapshot.find_child_by_decl_id(id, &format!("{NODE}{name}"))

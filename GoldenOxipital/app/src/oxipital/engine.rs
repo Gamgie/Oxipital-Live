@@ -11,6 +11,7 @@ use golden_core::parameter::{Enum, ParamValue, ParameterEnumDomainPolicy, Parame
 use golden_core::process_ctx::{ProcessCtx, ProcessTreeSnapshot};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 pub const NODE_TYPE: &str = "oxipital_engine";
 const WARNING: &str = "oxipital_connection";
@@ -18,6 +19,18 @@ const SCENE: &str = "scene";
 const NO_PRESET: &str = "none";
 /// Messages handled per wake before yielding (the rest on the next wake).
 const BUDGET: usize = 512;
+/// Restore on connection: how long Golden waits for Unity's groups to come back after its last tree.
+const RESTORE_WINDOW: Duration = Duration::from_secs(3);
+/// Unity values received this soon after Golden sent its own are stale (sent before Unity got Golden's).
+const STALE_AFTER_PUSH: Duration = Duration::from_millis(500);
+
+/// Golden is the master when Unity (re)starts: on a connection, Golden sends its values instead of taking Unity's,
+/// managers' counts included, so the groups come back; the values of those groups are sent as they appear.
+struct Restore {
+    deadline: Instant,
+    /// Addresses already sent, with the time (Unity values for them are ignored for a moment).
+    pushed: HashMap<String, Instant>,
+}
 
 fn preset_options(names: &[String]) -> Vec<ParameterEnumOption> {
     std::iter::once((NO_PRESET.to_string(), "(no preset)".to_string()))
@@ -123,6 +136,9 @@ struct Runtime {
     gradient_keys: HashMap<String, String>,
     gradient_modes: HashMap<String, i64>,
     preset_catalog: Option<Vec<String>>,
+    /// A connection was made: the next full tree decides between restoring Golden's state and taking Unity's.
+    restore_armed: bool,
+    restore: Option<Restore>,
     /// Position stream for the 3D view
     frame: SharedFrame,
     stream_groups: Vec<String>,
@@ -215,11 +231,14 @@ impl OxipitalEngine {
             match item {
                 Incoming::Connected => {
                     self.set_connected(ctx, true, "Connected");
+                    self.runtime.restore_armed = true;
+                    self.runtime.restore = None;
                     self.send("STREAM", json!(self.stream_rate.get().clamp(0, 60)));
                 }
                 Incoming::Disconnected(reason) => {
                     self.set_connected(ctx, false, &reason);
                     self.runtime.pending_values.clear();
+                    self.runtime.restore = None;
                 }
                 Incoming::Message(Message::Tree(node)) => self.receive_tree(node),
                 Incoming::Message(Message::Other { command, data }) => {
@@ -246,6 +265,79 @@ impl OxipitalEngine {
                 self.runtime.rebuild.get_or_insert(false);
             }
         }
+        // Groups are coming back while restoring: wait for the rest
+        if self.runtime.restore.is_some() {
+            self.extend_restore();
+        }
+    }
+
+    fn extend_restore(&mut self) {
+        let deadline = Instant::now() + RESTORE_WINDOW;
+        if let Some(restore) = &mut self.runtime.restore {
+            restore.deadline = restore.deadline.max(deadline);
+        }
+        if let Some(waker) = self.runtime.waker.clone() {
+            std::thread::spawn(move || {
+                std::thread::sleep(RESTORE_WINDOW + Duration::from_millis(50));
+                let _ = waker.wake();
+            });
+        }
+    }
+
+    /// True when a Unity value for `path` must not overwrite Golden's (Golden has just sent its own).
+    fn stale(&self, path: &str) -> bool {
+        self.runtime
+            .restore
+            .as_ref()
+            .and_then(|r| r.pushed.get(path))
+            .is_some_and(|t| t.elapsed() < STALE_AFTER_PUSH)
+    }
+
+    /// Sends Golden's value of every bound field not sent yet in this restore; returns the addresses sent.
+    fn push_restore(&mut self, snapshot: &ProcessTreeSnapshot) -> HashSet<String> {
+        let mut sent = HashSet::new();
+        let Some(restore) = &mut self.runtime.restore else {
+            return sent;
+        };
+        let now = Instant::now();
+        let mut values = serde_json::Map::new();
+        for (node, bound) in &self.runtime.bindings.by_node {
+            if !bound.writable || restore.pushed.contains_key(&bound.path) {
+                continue;
+            }
+            let value = if bound.kind == Kind::Gradient {
+                let Some(stops) = mirror::stops_from_snapshot(snapshot, *node) else {
+                    continue;
+                };
+                let mode = self.runtime.gradient_modes.get(&bound.path).copied().unwrap_or(0);
+                let value = mirror::gradient_value(&stops, mode);
+                self.runtime
+                    .gradient_keys
+                    .insert(bound.path.clone(), mirror::gradient_key(&value));
+                value
+            } else {
+                let Some(current) = snapshot.node(*node).and_then(|n| n.param_value.as_ref()) else {
+                    continue;
+                };
+                let Some(value) = mirror::from_param(bound.kind, current, &bound.enums) else {
+                    continue;
+                };
+                value
+            };
+            restore.pushed.insert(bound.path.clone(), now);
+            sent.insert(bound.path.clone());
+            if let Some(tree) = &mut self.runtime.tree {
+                tree.set_value(&bound.path, value.clone());
+            }
+            values.insert(bound.path.clone(), value);
+        }
+        if !values.is_empty() {
+            if std::env::var_os("GOLDEN_OXIPITAL_TRACE").is_some() {
+                eprintln!("Golden Oxipital: restore sends {} values", values.len());
+            }
+            self.send("SET", Value::Object(values));
+        }
+        sent
     }
 
     fn receive_message(&mut self, ctx: &mut ProcessCtx, command: &str, data: Value) {
@@ -262,6 +354,9 @@ impl OxipitalEngine {
                     );
                 }
                 for (path, value) in values {
+                    if self.stale(&path) {
+                        continue;
+                    }
                     if let Some(tree) = &mut self.runtime.tree {
                         tree.set_value(&path, value.clone());
                     }
@@ -396,11 +491,36 @@ impl OxipitalEngine {
         let Some(scene) = self.scene_folder(snapshot) else {
             return;
         };
+        if self.runtime.restore_armed && self.runtime.rebuild == Some(true) {
+            // First full tree of a connection: a Golden project that already mirrors a scene is the master
+            self.runtime.restore_armed = false;
+            let known = snapshot.child_ids_slice(scene).iter().any(|c| {
+                snapshot
+                    .node(*c)
+                    .is_some_and(|n| n.decl_id.starts_with(mirror::NODE))
+            });
+            if known {
+                self.runtime.rebuild = Some(false);
+                self.runtime.restore = Some(Restore {
+                    deadline: Instant::now() + RESTORE_WINDOW,
+                    pushed: HashMap::new(),
+                });
+                self.extend_restore();
+            }
+        }
+        if let Some(restore) = &self.runtime.restore {
+            if Instant::now() >= restore.deadline {
+                // Restore over: what Unity still does not have goes
+                self.runtime.restore = None;
+                self.runtime.rebuild.get_or_insert(false);
+            }
+        }
         if let (Some(pull), Some(tree)) = (self.runtime.rebuild.take(), &self.runtime.tree) {
             let mut plan = Plan {
                 source: self.id(),
                 snapshot,
                 pull,
+                prune: self.runtime.restore.is_none(),
                 edits: EditQueue::new(),
             };
             plan.reconcile(scene, tree);
@@ -432,7 +552,11 @@ impl OxipitalEngine {
                     }
                 }
             }
+            let sent = self.push_restore(snapshot);
             for (path, value) in std::mem::take(&mut self.runtime.pending_values) {
+                if sent.contains(&path) {
+                    continue; // received before Golden's value was sent: older
+                }
                 self.apply_value(ctx, &path, value);
             }
         }
@@ -555,6 +679,7 @@ impl OxipitalEngine {
             || self.runtime.preset_catalog.is_some()
             || !self.runtime.unity_gradients.is_empty()
             || !self.runtime.golden_gradients.is_empty()
+            || self.runtime.restore.is_some()
     }
 }
 

@@ -38,15 +38,16 @@ ok(val(find(by,*LIFE[:-1],'oxp:emitterScale'))=={"Vec3":[1.0,2.0,3.0]}, 'Unity -
 # trigger
 reset=find(by,*LIFE[:-1],'oxp:ResetGroup'); r=setp(reset,{"Trigger":[]}); ok(r.get('success'),'trigger sent')
 # add a group
+N=int(unity('/Ballet/Orb_Groups/OrbManager/count'))+1; NG='oxn:Orb_Group_%d'%N
 add=find(by,'oxn:Ballet','oxn:Orb_Groups','ox_add'); setp(add,{"Trigger":[]}); time.sleep(1.5)
 by=snap()
-try: g3=find(by,'oxn:Ballet','oxn:Orb_Groups','oxn:Orb_Group_3','oxn:FakeOrbGroup','oxp:life'); ok(True,'ADD -> Orb Group 3 mirrored, life=%s'%val(g3))
-except StopIteration: ok(False,'ADD -> Orb Group 3 mirrored')
+try: g3=find(by,'oxn:Ballet','oxn:Orb_Groups',NG,'oxn:FakeOrbGroup','oxp:life'); ok(True,'ADD -> Orb Group %d mirrored, life=%s'%(N,val(g3)))
+except StopIteration: ok(False,'ADD -> Orb Group %d mirrored'%N)
 life_uuid=find(by,*LIFE)['uuid']
 rem=find(by,'oxn:Ballet','oxn:Orb_Groups','ox_remove'); setp(rem,{"Trigger":[]}); time.sleep(1.5)
 by=snap()
-try: find(by,'oxn:Ballet','oxn:Orb_Groups','oxn:Orb_Group_3'); ok(False,'REMOVE -> Orb Group 3 gone')
-except StopIteration: ok(True,'REMOVE -> Orb Group 3 gone')
+try: find(by,'oxn:Ballet','oxn:Orb_Groups',NG); ok(False,'REMOVE -> Orb Group %d gone'%N)
+except StopIteration: ok(True,'REMOVE -> Orb Group %d gone'%N)
 ok(find(by,*LIFE)['uuid']==life_uuid,'existing nodes keep their identity across structure changes')
 # presets
 eng=lambda by,f,p: find(by,f,f+'/'+p)
