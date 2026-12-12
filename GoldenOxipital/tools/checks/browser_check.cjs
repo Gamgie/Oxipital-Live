@@ -1,0 +1,20 @@
+const { chromium } = require('playwright');
+const { execFileSync } = require('child_process');
+(async () => {
+  const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+  const page = await browser.newPage({ viewport: { width: 1600, height: 950 } });
+  const errors = [];
+  page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+  await page.goto('http://127.0.0.1:7010/');
+  await page.waitForTimeout(4000);
+  await page.locator('.legend .group').first().click();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: 'golden-oxipital-a.png' });
+  execFileSync('node', [require('path').join(__dirname, 'unity_set.mjs'), JSON.stringify([{COMMAND:'SET',DATA:{'/Ballet/Orb_Groups/Orb_Group_1/FakeOrbGroup/life':33.5,'/Ballet/Orb_Groups/Orb_Group_1/FakeOrbGroup/textureName':'from unity'}}])]);
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: 'golden-oxipital-b.png' });
+  const txt = await page.locator('body').innerText();
+  console.log('inspector shows 33.5:', /33\.5/.test(txt), 'text:', /from unity/.test(txt) || (await page.locator('input').evaluateAll(els => els.some(e => e.value === 'from unity'))));
+  console.log(errors.join('\n'));
+  await browser.close();
+})();

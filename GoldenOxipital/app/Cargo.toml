@@ -10,6 +10,7 @@ name = "golden_oxipital"
 
 [dependencies]
 golden_core.workspace = true
+base64 = "0.22"
 serde = "1"
 serde_json.workspace = true
 tauri = { version = "2", features = [] }

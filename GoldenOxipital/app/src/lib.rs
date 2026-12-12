@@ -69,6 +69,10 @@ impl ProjectLifecycle for AppNode {
         "Golden Oxipital"
     }
 
+    fn application_version() -> &'static str {
+        env!("CARGO_PKG_VERSION")
+    }
+
     fn project_file_spec() -> golden_core::app::ProjectFileSpec {
         golden_core::app::ProjectFileSpec::new("Golden Oxipital", "oxipital")
     }
@@ -84,6 +88,34 @@ impl ProjectLifecycle for AppNode {
 
     fn create_project_root() -> Self {
         golden_core::node::Folder::new("Root").into()
+    }
+
+    /// `oxipital.stream {"engine": node id, "since": sequence}`: the 3D view polls the latest dancer positions
+    /// (the page cannot open its own connection to Unity: the workbench's content security policy only allows
+    /// its own host).
+    fn query_app_operation(
+        engine: &AppEngine,
+        namespace: &str,
+        operation: &str,
+        payload: &serde_json::Value,
+    ) -> Option<Result<serde_json::Value, String>> {
+        if namespace != "oxipital" || operation != "stream" {
+            return None;
+        }
+        let wanted = payload.get("engine").and_then(serde_json::Value::as_u64);
+        let since = payload
+            .get("since")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(u64::MAX);
+        let found = engine.nodes.iter().find_map(|(id, node)| {
+            let engine_node = node.as_any().downcast_ref::<OxipitalEngine>()?;
+            (wanted.is_none() || wanted == Some(id.0)).then_some(engine_node)
+        });
+        Some(
+            found
+                .map(|n| n.stream_snapshot(since))
+                .ok_or_else(|| "no such Oxipital Engine".to_string()),
+        )
     }
 
     fn initialize_new_project(engine: &mut AppEngine) -> Result<(), String> {

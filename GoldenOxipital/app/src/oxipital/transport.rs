@@ -20,6 +20,15 @@ pub enum Incoming {
     Message(Message),
 }
 
+/// Latest frame of the binary position stream, shared with the 3D view (read through an app operation).
+#[derive(Default)]
+pub struct StreamFrame {
+    pub bytes: Vec<u8>,
+    pub sequence: u64,
+}
+
+pub type SharedFrame = Arc<std::sync::Mutex<StreamFrame>>;
+
 pub struct Transport {
     outgoing: Sender<String>,
     pub incoming: Receiver<Incoming>,
@@ -28,14 +37,19 @@ pub struct Transport {
 }
 
 impl Transport {
-    pub fn start(host: String, port: u16, wake: impl Fn() + Send + 'static) -> Transport {
+    pub fn start(
+        host: String,
+        port: u16,
+        frame: SharedFrame,
+        wake: impl Fn() + Send + 'static,
+    ) -> Transport {
         let (out_tx, out_rx) = mpsc::channel::<String>();
         let (in_tx, in_rx) = mpsc::channel::<Incoming>();
         let stop = Arc::new(AtomicBool::new(false));
         let stop_thread = stop.clone();
         let thread = std::thread::Builder::new()
             .name("golden-oxipital-link".into())
-            .spawn(move || run(host, port, out_rx, in_tx, stop_thread, wake))
+            .spawn(move || run(host, port, out_rx, in_tx, frame, stop_thread, wake))
             .ok();
         Transport {
             outgoing: out_tx,
@@ -65,6 +79,7 @@ fn run(
     port: u16,
     outgoing: Receiver<String>,
     incoming: Sender<Incoming>,
+    frame: SharedFrame,
     stop: Arc<AtomicBool>,
     wake: impl Fn(),
 ) {
@@ -77,7 +92,7 @@ fn run(
                 while outgoing.try_recv().is_ok() {}
                 let _ = incoming.send(Incoming::Connected);
                 wake();
-                let reason = serve(&mut socket, &outgoing, &incoming, &stop, &wake);
+                let reason = serve(&mut socket, &outgoing, &incoming, &frame, &stop, &wake);
                 let _ = socket.close(None);
                 let _ = incoming.send(Incoming::Disconnected(reason));
                 wake();
@@ -122,6 +137,7 @@ fn serve(
     socket: &mut WebSocket<TcpStream>,
     outgoing: &Receiver<String>,
     incoming: &Sender<Incoming>,
+    frame: &SharedFrame,
     stop: &AtomicBool,
     wake: &impl Fn(),
 ) -> String {
@@ -165,6 +181,13 @@ fn serve(
                     }
                     Err(e) => eprintln!("Golden Oxipital: unreadable message from Unity: {e}"),
                 },
+                Ok(WsMessage::Binary(bytes)) => {
+                    if let Ok(mut latest) = frame.lock() {
+                        latest.bytes.clear();
+                        latest.bytes.extend_from_slice(&bytes);
+                        latest.sequence += 1;
+                    }
+                }
                 Ok(WsMessage::Close(_)) => {
                     return "Unity closed the connection (Play mode stopped?)".into();
                 }

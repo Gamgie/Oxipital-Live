@@ -2,7 +2,7 @@
 
 use super::live::{self, LiveNode, Message};
 use super::mirror::{self, Bindings, Kind, Plan};
-use super::transport::{Incoming, Transport};
+use super::transport::{Incoming, SharedFrame, Transport};
 use golden_core::edit::{Edit, EditCompletion, EditCompletionStatus, EditQueue};
 use golden_core::engine::{NodeExecutionRule, NodeWaker};
 use golden_core::events::{Event, EventKind};
@@ -123,9 +123,26 @@ struct Runtime {
     gradient_keys: HashMap<String, String>,
     gradient_modes: HashMap<String, i64>,
     preset_catalog: Option<Vec<String>>,
+    /// Position stream for the 3D view
+    frame: SharedFrame,
+    stream_groups: Vec<String>,
 }
 
 impl OxipitalEngine {
+    /// Latest position frame for the 3D view: `{"groups": [...], "sequence": n, "frame": base64}`.
+    pub fn stream_snapshot(&self, since: u64) -> Value {
+        use base64::Engine as _;
+        let (sequence, frame) = match self.runtime.frame.lock() {
+            Ok(latest) if latest.sequence != since => (
+                latest.sequence,
+                base64::engine::general_purpose::STANDARD.encode(&latest.bytes),
+            ),
+            Ok(latest) => (latest.sequence, String::new()),
+            Err(_) => (0, String::new()),
+        };
+        json!({ "groups": self.runtime.stream_groups, "sequence": sequence, "frame": frame, "connected": self.connected.get() })
+    }
+
     fn wake(&self) {
         if let Some(waker) = &self.runtime.waker {
             let _ = waker.wake();
@@ -159,9 +176,14 @@ impl OxipitalEngine {
         let (Some((host, port)), Some(waker)) = (config, self.runtime.waker.clone()) else {
             return;
         };
-        self.runtime.transport = Some(Transport::start(host, port, move || {
-            let _ = waker.wake();
-        }));
+        self.runtime.transport = Some(Transport::start(
+            host,
+            port,
+            self.runtime.frame.clone(),
+            move || {
+                let _ = waker.wake();
+            },
+        ));
     }
 
     fn set_connected(&mut self, ctx: &mut ProcessCtx, connected: bool, status: &str) {
@@ -191,7 +213,10 @@ impl OxipitalEngine {
         let more = batch.len() == BUDGET;
         for item in batch {
             match item {
-                Incoming::Connected => self.set_connected(ctx, true, "Connected"),
+                Incoming::Connected => {
+                    self.set_connected(ctx, true, "Connected");
+                    self.send("STREAM", json!(self.stream_rate.get().clamp(0, 60)));
+                }
                 Incoming::Disconnected(reason) => {
                     self.set_connected(ctx, false, &reason);
                     self.runtime.pending_values.clear();
@@ -293,6 +318,17 @@ impl OxipitalEngine {
                     .unwrap_or(0);
                 self.unity.set(ctx, format!("{name}, protocol {protocol}"));
                 // The 3D view panel asks for the stream itself; nothing to do here.
+            }
+            "STREAM_LAYOUT" => {
+                self.runtime.stream_groups = data
+                    .get("groups")
+                    .and_then(Value::as_array)
+                    .map(|g| {
+                        g.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
             }
             "ERROR" => {
                 let message = data
@@ -619,6 +655,10 @@ impl Node for OxipitalEngine {
             return;
         }
         let value = new_value.clone();
+        if param == self.stream_rate.id() {
+            self.send("STREAM", json!(self.stream_rate.get().clamp(0, 60)));
+            return;
+        }
         if param == self.host.id() || param == self.port.id() {
             self.runtime.config_dirty = true;
             self.wake();

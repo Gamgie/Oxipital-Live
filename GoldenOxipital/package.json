@@ -1,0 +1,15 @@
+{
+	"name": "golden-oxipital-workspace",
+	"private": true,
+	"version": "0.0.0",
+	"license": "GPL-3.0-only",
+	"workspaces": [
+		"app/ui",
+		"golden/packages/golden-graph-ui",
+		"golden/packages/golden-ui"
+	],
+	"scripts": {
+		"dev": "npm run dev --workspace golden-oxipital-ui",
+		"build": "npm run build --workspace golden-oxipital-ui"
+	}
+}

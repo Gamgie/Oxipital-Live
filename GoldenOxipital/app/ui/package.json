@@ -1,0 +1,23 @@
+{
+	"name": "golden-oxipital-ui",
+	"private": true,
+	"version": "0.1.0",
+	"license": "GPL-3.0-only",
+	"type": "module",
+	"scripts": {
+		"dev": "vite dev --host 0.0.0.0 --port 5174",
+		"build": "vite build"
+	},
+	"devDependencies": {
+		"@sveltejs/vite-plugin-svelte": "^7.1.2",
+		"svelte": "5.57.1",
+		"typescript": "^6.0.3",
+		"vite": "8.1.6"
+	},
+	"dependencies": {
+		"dockview-core": "^7.0.2",
+		"golden_graph_ui": "*",
+		"golden_ui": "*",
+		"three": "0.187.0"
+	}
+}
