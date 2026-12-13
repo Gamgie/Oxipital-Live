@@ -74,7 +74,7 @@
 
 	const matches = (item: BalletItem) => {
 		const q = query.trim().toLowerCase();
-		return !q || item.label.toLowerCase().includes(q) || (item.type ?? '').toLowerCase().includes(q);
+		return !q || item.display.toLowerCase().includes(q) || (item.type ?? '').toLowerCase().includes(q);
 	};
 
 	function color(path: string): string {
@@ -173,18 +173,18 @@
 										class="label"
 										onclick={() => openItem(item, 'root')}
 										title={noSlot
-											? `${displayName(item.label)}: no force slot left in the orbs' VFX (${FORCE_SLOTS} max), it acts on no particle`
-											: `${displayName(item.label)}${item.type ? ` (${item.type})` : ''}: open in the Inspector`}>
+											? `${item.display}: no force slot left in the orbs' VFX (${FORCE_SLOTS} max), it acts on no particle`
+											: `${item.display}${item.type ? ` (${item.type})` : ''}: open in the Inspector`}>
 										<span class="dot" style:background={color(item.path)} title="Its colour in the 3D view"></span>
 										<Icon icon={balletIcon(category.kind, item.type)} />
-										<span class="name">{displayName(item.label)}</span>
+										<span class="name">{item.display}</span>
 										{#if noSlot}<span class="warn">⚠</span>{/if}
 										{#if item.dancers !== undefined}
 											<span class="dancers" title="Members">{Math.round(item.dancers)}</span>
 										{/if}
 									</button>
-									{#if last && category.remove != null}
-										<button class="remove" title="Remove {displayName(item.label)}" onclick={() => fire(category.remove)}>×</button>
+									{#if item.remove != null || (last && category.remove != null)}
+										<button class="remove" title="Remove {item.display}" onclick={() => fire(item.remove ?? category.remove)}>×</button>
 									{/if}
 								</li>
 							{/if}
@@ -386,19 +386,18 @@
 	}
 	.remove {
 		flex: none;
-		width: 22px;
-		height: 22px;
-		margin-right: 3px;
-		font-size: 15px;
-		color: #9aa6b8;
-		visibility: hidden;
-	}
-	.row:hover .remove {
-		visibility: visible;
+		width: 20px;
+		height: 20px;
+		margin-right: 4px;
+		border-radius: 50%;
+		font-size: 14px;
+		line-height: 20px;
+		color: #ff8a8a;
+		background: #ff5a5a1f;
 	}
 	.remove:hover {
 		color: #fff;
-		background: #ff5a5a44;
+		background: #ff5a5a88;
 	}
 	.warn {
 		color: #f0a040;

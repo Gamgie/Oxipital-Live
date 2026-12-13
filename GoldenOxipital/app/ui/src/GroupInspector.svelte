@@ -5,7 +5,9 @@
 	// The Particle Editor's tree picks the part; the chips on top switch it too.
 	import { appState, NodeInspector, type NodeInspectorComponentProps, type UiNodeDto } from 'golden_ui';
 	import { sendSetParamIntent } from 'golden_ui/store/ui-intents';
-	import { groupFocus, groupView, KIND_ICON, PARTS, ROOT_LABEL, type GroupPart, type Item, type Shape } from './groups.svelte';
+	import { ADVANCED, groupFocus, groupView, KIND_ICON, PARTS, ROOT_LABEL, type GroupPart, type Item, type Shape } from './groups.svelte';
+	import { shapeShown, setShapeShown, advancedOpen } from './inspectorState.svelte';
+	import { balletOutline, listEngines } from './engines';
 
 	let { node, level, collapsed, defaultHeader }: NodeInspectorComponentProps = $props();
 
@@ -15,7 +17,29 @@
 	let part: GroupPart = $derived(groupFocus.node === node.node_id ? groupFocus.part : 'root');
 	let parts = $derived(view ? [{ part: 'root' as GroupPart, label: ROOT_LABEL[view.kind], icon: KIND_ICON[view.kind] }, ...PARTS[view.kind]] : []);
 	let shapeMenu = $state(false);
-	let inactive = $derived(view?.shapes.filter((s) => !s.active && s.weight) ?? []);
+	// The Particle Editor's name ("Radial Force", "Orb 1"), refreshed with the type
+	let title = $state('');
+	$effect(() => {
+		const refresh = () => {
+			const engine = listEngines()[0];
+			const item = engine ? balletOutline(engine.id).flatMap((c) => c.items).find((i) => i.id === node.node_id) : undefined;
+			title = item?.display ?? view?.name ?? '';
+		};
+		refresh();
+		const timer = setInterval(refresh, 500);
+		return () => clearInterval(timer);
+	});
+	// A shape stays on screen at weight 0: only its × takes it away (Clément, 2026-12-13)
+	const shapeKey = (shape: Shape) => `${view?.name}/${shape.label}`;
+	const visible = (shape: Shape) => shapeShown[shapeKey(shape)] ?? shape.active;
+	// Once seen active, a shape is remembered as shown (sticky), so weight 0 does not hide it
+	$effect(() => {
+		for (const shape of view?.shapes ?? []) if (shape.active && shapeShown[shapeKey(shape)] !== true) setShapeShown(shapeKey(shape), true);
+	});
+	let shown = $derived(view?.shapes.filter((s) => visible(s)) ?? []);
+	let inactive = $derived(view?.shapes.filter((s) => !visible(s) && s.weight) ?? []);
+	let mainSections = $derived(view?.sections[part].filter((s) => s.key !== ADVANCED) ?? []);
+	let advanced = $derived(view?.sections[part].find((s) => s.key === ADVANCED) ?? null);
 
 	function show(next: GroupPart) {
 		groupFocus.node = node.node_id;
@@ -24,6 +48,7 @@
 
 	async function setWeight(shape: Shape, value: number) {
 		shapeMenu = false;
+		setShapeShown(shapeKey(shape), value > 0);
 		if (shape.weight) await sendSetParamIntent(shape.weight.node_id as never, { kind: 'float', value }, 'Coalesce');
 	}
 </script>
@@ -44,7 +69,7 @@
 		{#if level === 0}
 			<div class="title">
 				<span class="kind">{KIND_ICON[view.kind]}</span>
-				<span class="name">{view.name}</span>
+				<span class="name">{title || view.name}</span>
 				{#if part !== 'root'}<span class="sep">›</span><span class="part">{parts.find((p) => p.part === part)?.label}</span>{/if}
 			</div>
 			<div class="chips" role="tablist">
@@ -60,7 +85,7 @@
 			<div class="section">Placement</div>
 			{@render items(view.transform)}
 		{/if}
-		{#each view.sections[part] as section (section.key)}
+		{#each mainSections as section (section.key)}
 			<div class="section">{section.label}</div>
 			{@render items(section.params)}
 		{/each}
@@ -82,18 +107,25 @@
 					{/if}
 				</div>
 			</div>
-			{#each view.shapes.filter((s) => s.active) as shape (shape.label)}
+			{#each shown as shape (shape.label)}
 				<div class="shape">
 					<div class="shape-head" title={shape.tip}>
 						<span class="icon">{shape.icon}</span>{shape.label}
 						<span class="spacer"></span>
-						<button class="remove" title="Remove this shape (Amount 0)" onclick={() => setWeight(shape, 0)}>×</button>
+						<button class="remove" title="Remove this shape" onclick={() => setWeight(shape, 0)}>×</button>
 					</div>
 					{@render items(shape.params)}
 				</div>
 			{:else}
 				<div class="note">No shape: the members stay at the group centre. Add one with “+ Shape”.</div>
 			{/each}
+		{/if}
+
+		{#if advanced}
+			<button class="section fold" aria-expanded={advancedOpen.open} onclick={() => (advancedOpen.open = !advancedOpen.open)}>
+				<span class="chev" class:open={advancedOpen.open}>›</span>{advanced.label}
+			</button>
+			{#if advancedOpen.open}{@render items(advanced.params)}{/if}
 		{/if}
 
 		{#if !view.sections[part].length && !(part === 'pattern')}
@@ -232,15 +264,34 @@
 		font-size: 0.8rem;
 	}
 	.remove {
-		width: 1.4rem;
-		height: 1.4rem;
+		width: 1.6rem;
+		height: 1.6rem;
 		justify-content: center;
-		border-radius: 3px;
-		opacity: 0.6;
+		border-radius: 50%;
+		font-size: 1.05rem;
+		font-weight: 600;
+		color: #ff8a8a;
+		background: #ff5a5a26;
 	}
 	.remove:hover {
-		opacity: 1;
-		background: color-mix(in srgb, var(--gc-color-text, #fff) 12%, transparent);
+		color: #fff;
+		background: #ff5a5a88;
+	}
+	.fold {
+		width: auto;
+		gap: 6px;
+		cursor: pointer;
+		background: none;
+		border: none;
+		text-align: left;
+	}
+	.chev {
+		display: inline-block;
+		font-size: 0.9rem;
+		transition: transform 0.1s;
+	}
+	.chev.open {
+		transform: rotate(90deg);
 	}
 	.note {
 		padding: 0.6rem;

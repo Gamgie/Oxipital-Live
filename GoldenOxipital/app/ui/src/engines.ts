@@ -166,6 +166,10 @@ export interface BalletItem {
 	type?: string;
 	/** Number of dancers of the group. */
 	dancers?: number;
+	/** The group's own "Remove" trigger (removes this group, not only the last one). */
+	remove?: number;
+	/** Console name: "Orb 1", a force by its type ("Radial Force", "Curl Force 2" when several). */
+	display: string;
 }
 
 export interface BalletCategory {
@@ -244,7 +248,9 @@ export function balletOutline(engineId: number): BalletCategory[] {
 				const entry: BalletItem = {
 					id: item.node_id,
 					label: item.meta.label,
-					path: `${path}/${item.decl_id.slice(4)}`
+					path: `${path}/${item.decl_id.slice(4)}`,
+					remove: findParam(all, component, 'Remove')?.node_id,
+					display: item.meta.label.replace(/^(Orb|Force|Light) Group (\d+)$/, '$1 $2')
 				};
 				if (kind === 'forces') {
 					const type = paramValue(findParam(all, component, 'forceType'));
@@ -253,6 +259,18 @@ export function balletOutline(engineId: number): BalletCategory[] {
 				const dancers = Number(paramValue(findParam(all, component, 'count')));
 				if (Number.isFinite(dancers)) entry.dancers = dancers;
 				category.items.push(entry);
+			}
+			if (kind === 'forces') {
+				// A force is named after its type; a number only when several share it
+				const seen = new Map<string, number>();
+				const total = new Map<string, number>();
+				for (const i of category.items) total.set(i.type ?? 'Standard', (total.get(i.type ?? 'Standard') ?? 0) + 1);
+				for (const i of category.items) {
+					const t = i.type ?? 'Standard';
+					const n = (seen.get(t) ?? 0) + 1;
+					seen.set(t, n);
+					i.display = `${t} Force${(total.get(t) ?? 0) > 1 ? ` ${n}` : ''}`;
+				}
 			}
 			result.push(category);
 			return;

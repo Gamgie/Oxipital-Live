@@ -48,6 +48,8 @@ interface Spec {
 	when?: (v: Values) => boolean;
 }
 const HIDDEN = 'hidden';
+/** Folded section at the end of the Pattern. */
+export const ADVANCED = 'Advanced';
 
 const LIT = new Set(['LitCube', 'LitSphere', 'LitMesh']);
 const masterOn = (v: Values) => typeof v('targetMasterBallet') === 'string' && v('targetMasterBallet') !== 'None';
@@ -58,25 +60,28 @@ const PATTERN: Record<string, Omit<Spec, 'part'>> = {
 	count: { section: 'Pattern', label: 'Members', tip: 'Number of members (dancers) of the group. Member Fade sets how long each one takes to appear or leave.' },
 	countTransition: { section: 'Pattern', label: 'Member Fade', tip: 'Seconds to go from one member to the next when Members changes (0 = at once).' },
 	patternSize: { section: 'Pattern', label: 'Size', tip: 'Size of the pattern (circle radius, line length...).' },
-	patternSizeSpread: { section: 'Pattern', label: 'Size Spread', tip: 'Spreads the members away from or towards the centre, member by member.' },
-	patternAxisSpread: { section: 'Pattern', label: 'Axis Spread', tip: 'Spreads the members along the pattern axis.' },
 	patternSpeed: { section: 'Animation', label: 'Animation Speed', tip: 'Speed of the choreography (negative = backwards, 0 = still).' },
-	patternSpeedRandom: { section: 'Animation', label: 'Speed Random', tip: 'Each member moves at a slightly different speed.' },
-	patternTimeOffset: { section: 'Animation', label: 'Phase', tip: 'Offset of the choreography in time (0 to 1 = one cycle).' },
-	ResetPattern: { section: 'Animation', label: 'Reset Pattern', tip: 'Restarts the choreography from its start.' },
+	ResetPattern: { section: 'Animation', label: 'Reset Pattern', tip: 'Brings the choreography back to its start (the members glide there over Reset Transition).' },
 	dancerIntensity: { section: 'Members', label: 'Intensity', tip: 'Intensity of every member (light, force strength).' },
 	dancerSize: { section: 'Members', label: 'Member Size', tip: 'Size of each member (emitter size, force radius, light mesh).' },
 	dancerHyperSize: { section: 'Members', label: 'Hyper Size', tip: 'Makes the members much bigger (size x (1 + 100 x this)).' },
-	dancerSizeSpread: { section: 'Members', label: 'Size Spread', tip: 'Random size difference between members.' },
-	dancerWeightSizeFactor: { section: 'Members', label: 'Fade Size', tip: 'How much a member appearing or leaving grows from / shrinks to nothing (0 = fades in intensity only).' },
-	countDeadZone: { section: 'Members', label: 'Count Dead Zone', tip: 'How a fractional member count fades the last member.' },
-	dancerRotation: { section: 'Orientation', label: 'Rotation', tip: 'Rotation of each member (degrees).' },
-	dancerLookAt: { section: 'Orientation', label: 'Look At', tip: 'Direction or point the members face.' },
-	dancerLookAtMode: { section: 'Orientation', label: 'Look At Mode', tip: '0 = local direction, 1 = towards the group centre, 2 = a world point.' },
+	dancerRotation: { section: 'Member Orientation', label: 'Rotation', tip: 'Rotation of each member (degrees).' },
 	targetMasterBallet: { section: 'Follow', label: 'Follow Group', tip: 'Another group this one follows: its member i goes where the leader\'s member i is. None = free.' },
 	masterBalletTransition: { section: 'Follow', label: 'Transition', tip: 'Seconds to move onto the leader, or back to its own pattern.', when: masterOn },
 	masterSyncIntensity: { section: 'Follow', label: 'Sync Intensity', tip: 'The members also take the intensity of their leader member.', when: masterOn },
 	masterSyncSize: { section: 'Follow', label: 'Sync Size', tip: 'The members also take the size of their leader member.', when: masterOn },
+	// Folded by default (Clément, 2026-12-13)
+	patternSizeSpread: { section: ADVANCED, label: 'Size Spread', tip: 'Spreads the members away from or towards the centre, member by member.' },
+	patternAxisSpread: { section: ADVANCED, label: 'Axis Spread', tip: 'Spreads the members along the pattern axis.' },
+	patternSpeedRandom: { section: ADVANCED, label: 'Speed Random', tip: 'Each member moves at a slightly different speed.' },
+	patternTimeOffset: { section: ADVANCED, label: 'Phase', tip: 'Offset of the choreography in time (0 to 1 = one cycle).' },
+	resetTransition: { section: ADVANCED, label: 'Reset Transition', tip: 'Seconds for the members to glide back when the pattern is reset.' },
+	dancerSizeSpread: { section: ADVANCED, label: 'Member Size Spread', tip: 'Random size difference between members.' },
+	dancerWeightSizeFactor: { section: ADVANCED, label: 'Fade Size', tip: 'How much a member appearing or leaving grows from / shrinks to nothing (0 = fades in intensity only).' },
+	dancerLookAtMode: { section: ADVANCED, label: 'Look At Mode', tip: 'No LookAt: the members keep the group\'s rotation. LookAt Local: they face Look At Target in the group\'s space. LookAt World: in world space.' },
+	dancerLookAt: { section: ADVANCED, label: 'Look At Target', tip: 'The point the members face (see Look At Mode).', when: (v) => Number(v('dancerLookAtMode')) > 0 || (typeof v('dancerLookAtMode') === 'string' && v('dancerLookAtMode') !== 'No LookAt') },
+	countDeadZone: { section: HIDDEN },
+	Remove: { section: HIDDEN },
 	UpdateDancers: { section: HIDDEN }
 };
 
@@ -162,7 +167,7 @@ export const SHAPES: { component: string; label: string; icon: string; tip: stri
 	{ component: 'NBodyProblemPattern', label: 'Gravity', icon: '☍', tip: 'Members attract each other (n-body).' }
 ];
 const SHAPE_FIELDS: Record<string, { label: string; tip: string; section?: string }> = {
-	weight: { label: 'Amount', tip: 'How much this shape applies (0 = off).' },
+	weight: { label: 'Weight', tip: 'How much this shape applies (0 = no effect; the shape stays until its × is clicked).' },
 	blendMode: { label: 'Blend', tip: 'Add: adds to the shapes above. Multiply: scales them. Replace: replaces them.' },
 	speedWeight: { label: 'Speed', tip: 'Speed of this shape\'s own animation.' },
 	oscilatingDirection: { label: 'Oscillation', tip: 'Oscillation across the line.' },
