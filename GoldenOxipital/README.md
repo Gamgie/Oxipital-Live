@@ -31,6 +31,10 @@ branche `GoldenOxipital`, protocole dans `Live/PROTOCOL.md`) et reproduit toute 
   de la scène a un composant *Video Input* : *Source* Spout ou Ndi, et en Ndi une liste des sources NDI vues sur le
   réseau. Celle de la caméra s'affiche dans l'inspecteur de *Cameras*, celle du flux optique sur *Ballet > Optical Flow*.
 - **Dégradés** : les dégradés Unity (ex. couleur sur la vie) sont des dégradés Golden éditables (8 clés au plus).
+- **Courbes** : les `AnimationCurve` Unity (ex. taille sur la vie) sont des courbes Golden, avec l'éditeur de courbes de
+  Golden. Les tangentes Unity deviennent des poignées de Bézier (exact, poids compris), une clé en escalier (tangente
+  infinie) un segment *Hold*. Les autres easings de Golden (steps, shape, bruit...) n'existent pas dans Unity : ils
+  partent en segments droits.
 - **Presets** (dossier *Presets* du nœud *Oxipital Engine*) : liste des presets du moteur, chargement avec un temps
   d'interpolation, point de bascule des valeurs discrètes et courbe (smooth / linear), sauvegarde (*Save As*), suppression,
   portée `/` (scène) ou chemin d'un groupe.
@@ -81,7 +85,7 @@ Unity remonte dans la console.
 
 ## Limites connues
 
-- Les courbes (`AnimationCurve`) et les `Vector4` sont éditables seulement en texte JSON.
+- Les `Vector4` sont éditables seulement en texte JSON.
 - Pas de vue du rendu caméra dans la console : le Spout ne traverse pas une page web. La vue 3D montre les positions.
 - Vérifié contre la scène simulée d'Oxipital Live (dans le cloud) ; **pas encore vérifié** contre la vraie scène Unity
   (environ 3000 paramètres), ni la fenêtre de bureau et le build sous Windows, ni les tableaux de bord sur les paramètres

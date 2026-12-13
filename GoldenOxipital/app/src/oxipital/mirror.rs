@@ -8,8 +8,8 @@ use super::live::LiveNode;
 use golden_core::color::Color;
 use golden_core::edit::{Edit, EditQueue, NodeTree};
 use golden_core::node::{
-    DeclId, Folder, GradientInterpolation, GradientNode, GradientStopNode, Node, NodeId,
-    gradient_from_snapshot,
+    CurveEasing, CurveHandle, CurveKeyNode, CurveNode, DeclId, Folder, GradientInterpolation, GradientNode,
+    GradientStopNode, Node, NodeId, curve_from_snapshot, gradient_from_snapshot,
 };
 use golden_core::parameter::{
     ParamValue, Parameter, ParameterChangeCheck, ParameterConstraints, ParameterEnumDomainPolicy,
@@ -169,7 +169,7 @@ pub fn to_param(kind: Kind, value: &Value, enums: &EnumList) -> ParamValue {
                 .map(str::to_string)
                 .unwrap_or_else(|| value.to_string()),
         ),
-        // No vector4 or curve parameter type in Golden: edited as their JSON text
+        // No vector4 parameter type in Golden: edited as its JSON text (curves are CurveNodes, this is a fallback)
         Kind::Vector4 | Kind::Curve | Kind::Gradient => ParamValue::Str(value.to_string()),
         Kind::Choice => ParamValue::Enum(
             value
@@ -364,6 +364,306 @@ pub fn stops_from_snapshot(
     )
 }
 
+// ------------------------------------------------------------------------------------------------ curves
+
+const THIRD: f64 = 1.0 / 3.0;
+const CURVE_KEY: &str = "animation_curve_key";
+pub const CURVE: &str = "animation_curve";
+
+/// One Unity keyframe. Tangents may be infinite (stepped key); weights are 1/3 when the key is not weighted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UnityKey {
+    pub t: f64,
+    pub v: f64,
+    pub tin: f64,
+    pub tout: f64,
+    pub win: f64,
+    pub wout: f64,
+}
+
+fn tangent_of(x: Option<&Value>) -> f64 {
+    match x {
+        Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
+        Some(Value::String(s)) if s.starts_with('-') => f64::NEG_INFINITY,
+        Some(Value::String(s)) if s.to_ascii_lowercase().starts_with("inf") => f64::INFINITY,
+        _ => 0.0,
+    }
+}
+
+fn tangent_json(t: f64) -> Value {
+    if t == f64::INFINITY {
+        json!("Infinity")
+    } else if t == f64::NEG_INFINITY {
+        json!("-Infinity")
+    } else {
+        round6(t)
+    }
+}
+
+/// Keys of a Unity curve (`{"keys": [[t, v, in, out(, inWeight, outWeight, weightedMode)]], "pre", "post"}`),
+/// sorted by time.
+pub fn unity_keys(value: &Value) -> Vec<UnityKey> {
+    let mut keys: Vec<UnityKey> = value
+        .get("keys")
+        .and_then(Value::as_array)
+        .map(|keys| {
+            keys.iter()
+                .filter_map(|k| {
+                    let k = k.as_array()?;
+                    let num = |i: usize, d: f64| k.get(i).and_then(Value::as_f64).unwrap_or(d);
+                    let mode = k.get(6).and_then(Value::as_i64).unwrap_or(0);
+                    (k.len() >= 2).then(|| UnityKey {
+                        t: num(0, 0.0),
+                        v: num(1, 0.0),
+                        tin: tangent_of(k.get(2)),
+                        tout: tangent_of(k.get(3)),
+                        win: if mode & 1 != 0 { num(4, THIRD) } else { THIRD },
+                        wout: if mode & 2 != 0 { num(5, THIRD) } else { THIRD },
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    keys.sort_by(|a, b| a.t.total_cmp(&b.t));
+    keys
+}
+
+/// Unity curve to Golden keys. A Unity segment is a cubic Hermite, which is exactly a Bézier whose handles sit at
+/// the key weights (1/3 when unweighted) along the tangents; a stepped segment (infinite tangent) is a Hold.
+/// Golden's curve editor reads a handle's value as an offset in value units from its key.
+pub fn curve_keys(value: &Value) -> Vec<(f64, f64, CurveEasing)> {
+    let keys = unity_keys(value);
+    (0..keys.len())
+        .map(|i| {
+            let a = keys[i];
+            let easing = match keys.get(i + 1) {
+                Some(b) if !a.tout.is_finite() || !b.tin.is_finite() => CurveEasing::Hold,
+                Some(b) if b.t - a.t > 1e-9 => {
+                    let dt = b.t - a.t;
+                    CurveEasing::Bezier {
+                        out_handle: CurveHandle::new(a.wout, a.tout * a.wout * dt),
+                        in_handle: CurveHandle::new(-b.win, -b.tin * b.win * dt),
+                    }
+                }
+                _ => CurveEasing::Linear,
+            };
+            (a.t, a.v, easing)
+        })
+        .collect()
+}
+
+/// Golden keys to a Unity curve. `last` is the last Unity value: its wrap modes, and the in tangent of the first
+/// key and the out tangent of the last one (no Golden segment holds them), are kept. Easings Unity cannot draw
+/// (steps, shapes, noise...) become straight segments.
+pub fn curve_value(keys: &[(f64, f64, CurveEasing)], last: &Value) -> Value {
+    let mut keys = keys.to_vec();
+    keys.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let n = keys.len();
+    let mut out: Vec<UnityKey> = keys
+        .iter()
+        .map(|(t, v, _)| UnityKey { t: *t, v: *v, tin: 0.0, tout: 0.0, win: THIRD, wout: THIRD })
+        .collect();
+    for i in 0..n.saturating_sub(1) {
+        let dt = out[i + 1].t - out[i].t;
+        let secant = if dt > 1e-9 { (out[i + 1].v - out[i].v) / dt } else { 0.0 };
+        match &keys[i].2 {
+            CurveEasing::Hold => {
+                out[i].tout = f64::INFINITY;
+                out[i + 1].tin = f64::INFINITY;
+            }
+            CurveEasing::Bezier { out_handle, in_handle } if dt > 1e-9 => {
+                let wo = out_handle.position.clamp(1e-4, 1.0);
+                let wi = (-in_handle.position).clamp(1e-4, 1.0);
+                out[i].tout = out_handle.value / (wo * dt);
+                out[i].wout = wo;
+                out[i + 1].tin = -in_handle.value / (wi * dt);
+                out[i + 1].win = wi;
+            }
+            _ => {
+                out[i].tout = secant;
+                out[i + 1].tin = secant;
+            }
+        }
+    }
+    let previous = unity_keys(last);
+    if n > 0 {
+        let (first, end) = (previous.first(), previous.last());
+        out[0].tin = first.map_or(if n > 1 { out[0].tout } else { 0.0 }, |k| k.tin);
+        out[0].win = first.map_or(THIRD, |k| k.win);
+        out[n - 1].tout = end.map_or(if n > 1 { out[n - 1].tin } else { 0.0 }, |k| k.tout);
+        out[n - 1].wout = end.map_or(THIRD, |k| k.wout);
+    }
+    let keys: Vec<Value> = out
+        .iter()
+        .map(|k| {
+            let mode = i64::from((k.win - THIRD).abs() > 1e-4) | (i64::from((k.wout - THIRD).abs() > 1e-4) << 1);
+            let mut a = vec![round6(k.t), round6(k.v), tangent_json(k.tin), tangent_json(k.tout)];
+            if mode != 0 {
+                a.extend([round6(k.win), round6(k.wout), json!(mode)]);
+            }
+            Value::Array(a)
+        })
+        .collect();
+    json!({
+        "keys": keys,
+        "pre": last.get("pre").cloned().unwrap_or(json!(8)),
+        "post": last.get("post").cloned().unwrap_or(json!(8)),
+    })
+}
+
+/// Comparable form of a curve (what Golden can change: not the first in / last out tangents nor the wrap modes).
+pub fn curve_key(value: &Value) -> String {
+    let fmt = |x: f64| -> String {
+        if x.is_infinite() {
+            if x > 0.0 { "inf".into() } else { "-inf".into() }
+        } else if x.abs() < 1e-5 {
+            "0".into()
+        } else {
+            format!("{x:.3e}")
+        }
+    };
+    let keys = unity_keys(value);
+    let n = keys.len();
+    keys.iter()
+        .enumerate()
+        .map(|(i, k)| {
+            format!(
+                "{}:{}:{}:{}:{}:{}",
+                fmt(k.t),
+                fmt(k.v),
+                if i == 0 { "-".into() } else { fmt(k.tin) },
+                if i + 1 == n { "-".into() } else { fmt(k.tout) },
+                if i == 0 { "-".into() } else { fmt(k.win) },
+                if i + 1 == n { "-".into() } else { fmt(k.wout) },
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+fn easing_params(easing: &CurveEasing) -> Vec<(&'static str, ParamValue)> {
+    match easing {
+        CurveEasing::Hold => vec![("kind", ParamValue::Enum("hold".into()))],
+        CurveEasing::Bezier { out_handle, in_handle } => vec![
+            ("kind", ParamValue::Enum("bezier".into())),
+            ("out_position", ParamValue::Float(out_handle.position)),
+            ("out_value", ParamValue::Float(out_handle.value)),
+            ("in_position", ParamValue::Float(in_handle.position)),
+            ("in_value", ParamValue::Float(in_handle.value)),
+        ],
+        _ => vec![("kind", ParamValue::Enum("linear".into()))],
+    }
+}
+
+/// Brings a Golden curve to a Unity value: key parameters are set in place when the key count matches, otherwise
+/// the keys are replaced.
+pub fn update_curve(edits: &mut EditQueue, source: NodeId, snapshot: &ProcessTreeSnapshot, id: NodeId, value: &Value) {
+    let keys = curve_keys(value);
+    let existing: Vec<NodeId> = snapshot
+        .child_ids_slice(id)
+        .iter()
+        .copied()
+        .filter(|c| snapshot.node(*c).is_some_and(|n| n.node_type == CURVE_KEY))
+        .collect();
+    let float_of = |node: NodeId, decl: &str| -> f64 {
+        snapshot
+            .find_child_by_decl_id(node, decl)
+            .and_then(|p| snapshot.node(p))
+            .and_then(|p| match p.param_value {
+                Some(ParamValue::Float(v)) => Some(v),
+                _ => None,
+            })
+            .unwrap_or(0.0)
+    };
+    let set = |edits: &mut EditQueue, parent: NodeId, decl: &str, value: ParamValue| {
+        let Some(param) = snapshot.find_child_by_decl_id(parent, decl) else {
+            return;
+        };
+        if snapshot.node(param).and_then(|n| n.param_value.as_ref()) != Some(&value) {
+            edits.push_from(
+                source,
+                Edit::SetParam { node: param, value, behaviour: ParameterEventBehaviour::Coalesce },
+            );
+        }
+    };
+    if existing.len() == keys.len() {
+        let mut current: Vec<(NodeId, f64)> = existing.iter().map(|k| (*k, float_of(*k, "position"))).collect();
+        current.sort_by(|a, b| a.1.total_cmp(&b.1));
+        for ((key, _), (t, v, easing)) in current.iter().zip(keys) {
+            set(edits, *key, "position", ParamValue::Float(t));
+            set(edits, *key, "value", ParamValue::Float(v));
+            if let Some(easing_node) = snapshot.find_child_by_decl_id(*key, "easing") {
+                for (decl, value) in easing_params(&easing) {
+                    set(edits, easing_node, decl, value);
+                }
+            }
+        }
+        return;
+    }
+    for key in existing {
+        edits.push_from(source, Edit::RemoveNode { node: key });
+    }
+    for (t, v, easing) in keys {
+        edits.push_from(
+            source,
+            Edit::AddUserItemTree {
+                parent: id,
+                prev_sibling: None,
+                tree: NodeTree::new(CurveKeyNode::new_with_values_and_range_and_easing(t, v, None, easing)),
+            },
+        );
+    }
+}
+
+pub fn curve_keys_from_snapshot(snapshot: &ProcessTreeSnapshot, node: NodeId) -> Option<Vec<(f64, f64, CurveEasing)>> {
+    let curve = curve_from_snapshot(snapshot, node)?;
+    Some(curve.keys().iter().map(|k| (k.position, k.value, k.easing.clone())).collect())
+}
+
+// ------------------------------------------------------------------------------------------------ gradients and curves
+
+/// Golden's value of a gradient or curve node, as a Unity value. `last` is the last value known from Unity.
+pub fn structured_value(kind: Kind, snapshot: &ProcessTreeSnapshot, node: NodeId, last: Option<&Value>) -> Option<Value> {
+    match kind {
+        Kind::Gradient => {
+            let stops = stops_from_snapshot(snapshot, node)?;
+            let mode = last.and_then(|v| v.get("mode")).and_then(Value::as_i64).unwrap_or(0);
+            Some(gradient_value(&stops, mode))
+        }
+        Kind::Curve => Some(curve_value(&curve_keys_from_snapshot(snapshot, node)?, last.unwrap_or(&Value::Null))),
+        _ => None,
+    }
+}
+
+/// Comparable form of a gradient or curve, to tell a real edit from the echo of what Unity sent.
+pub fn structured_key(kind: Kind, value: &Value) -> String {
+    match kind {
+        Kind::Gradient => gradient_key(value),
+        Kind::Curve => curve_key(value),
+        _ => value.to_string(),
+    }
+}
+
+pub fn update_structured(
+    kind: Kind,
+    edits: &mut EditQueue,
+    source: NodeId,
+    snapshot: &ProcessTreeSnapshot,
+    id: NodeId,
+    value: &Value,
+) {
+    match kind {
+        Kind::Gradient => update_gradient(edits, source, snapshot, id, value),
+        Kind::Curve => update_curve(edits, source, snapshot, id, value),
+        _ => {}
+    }
+}
+
+/// Gradients and curves are node trees in Golden (stops, keys), not single parameters.
+pub fn is_structured(kind: Kind) -> bool {
+    matches!(kind, Kind::Gradient | Kind::Curve)
+}
+
 // ------------------------------------------------------------------------------------------------ labels
 
 /// `colorOverLife` → `Color Over Life`, `Orb_Group_1` → `Orb Group 1`.
@@ -552,6 +852,18 @@ fn parameter_tree(name: &str, node: &LiveNode, lists: &Lists) -> NodeTree {
         }
         return tree;
     }
+    if kind == Kind::Curve {
+        let mut curve = CurveNode::new_with_label(label(name));
+        curve.node_data_mut().meta.decl_id = DeclId(format!("{PARAM}{name}"));
+        curve.node_data_mut().meta.description = node.description.clone();
+        let mut tree = NodeTree::new(curve);
+        for (t, v, easing) in curve_keys(&value) {
+            tree.push_child(
+                NodeTree::new(CurveKeyNode::new_with_values_and_range_and_easing(t, v, None, easing)).as_user_item(),
+            );
+        }
+        return tree;
+    }
     let mut param = Parameter::new(
         &label(name),
         to_param(kind, &value, &enum_list(node)),
@@ -627,6 +939,9 @@ fn same_shape(snapshot: &ProcessTreeSnapshot, id: NodeId, node: &LiveNode) -> bo
     let kind = Kind::of(node);
     if kind == Kind::Gradient {
         return existing.node_type == "gradient";
+    }
+    if kind == Kind::Curve {
+        return existing.node_type == CURVE;
     }
     let expected = to_param(kind, &default_value(kind), &Vec::new());
     match &existing.param_value {
@@ -733,10 +1048,10 @@ impl Plan<'_> {
         let Some(existing) = self.snapshot.node(id) else {
             return;
         };
-        if kind == Kind::Gradient {
+        if is_structured(kind) {
             if self.pull {
                 if let Some(value) = node.first_value() {
-                    update_gradient(&mut self.edits, self.source, self.snapshot, id, value);
+                    update_structured(kind, &mut self.edits, self.source, self.snapshot, id, value);
                 }
             }
             return;
@@ -866,8 +1181,8 @@ pub struct Bindings {
     pub by_path: HashMap<String, NodeId>,
     /// Golden parameter → Unity field.
     pub by_node: HashMap<NodeId, Bound>,
-    /// Golden gradient node → Unity address.
-    pub gradients: HashMap<NodeId, String>,
+    /// Golden gradient or curve node → Unity address.
+    pub structured: HashMap<NodeId, String>,
     /// Add / Remove triggers → manager address.
     pub add: HashMap<NodeId, String>,
     pub remove: HashMap<NodeId, String>,
@@ -907,8 +1222,8 @@ fn bind_node(
             };
             let kind = Kind::of(child);
             b.by_path.insert(child_path.clone(), param);
-            if kind == Kind::Gradient {
-                b.gradients.insert(param, child_path.clone());
+            if is_structured(kind) {
+                b.structured.insert(param, child_path.clone());
             }
             b.by_node.insert(
                 param,
@@ -1000,6 +1315,41 @@ mod tests {
         let emission: Vec<_> = c.child("Emission").unwrap().contents.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(emission, vec!["life", "rate"]);
         assert!(c.child("Emission").unwrap().section);
+    }
+
+    #[test]
+    fn curves() {
+        // Hermite with weights 1/3 = Bézier: Unity -> Golden -> Unity keeps the tangents
+        let unity = json!({"keys": [[0, 0, 0, 2], [0.5, 1, 0, 0], [1, 0, -2, "Infinity"]], "pre": 8, "post": 2});
+        let keys = curve_keys(&unity);
+        assert_eq!(keys.len(), 3);
+        match &keys[0].2 {
+            CurveEasing::Bezier { out_handle, in_handle } => {
+                assert!((out_handle.position - THIRD).abs() < 1e-9);
+                assert!((out_handle.value - 2.0 * THIRD * 0.5).abs() < 1e-9);
+                assert!((in_handle.position + THIRD).abs() < 1e-9);
+                assert!(in_handle.value.abs() < 1e-9);
+            }
+            other => panic!("{other:?}"),
+        }
+        let back = curve_value(&keys, &unity);
+        assert_eq!(curve_key(&back), curve_key(&unity));
+        assert_eq!(back["post"], json!(2));
+        assert_eq!(back["keys"][2][3], json!("Infinity"));
+        // Stepped segment <-> Hold
+        let stepped = json!({"keys": [[0, 0, 0, "Infinity"], [1, 1, "Infinity", 0]], "pre": 8, "post": 8});
+        let keys = curve_keys(&stepped);
+        assert_eq!(keys[0].2, CurveEasing::Hold);
+        assert_eq!(curve_key(&curve_value(&keys, &stepped)), curve_key(&stepped));
+        // Weighted key
+        let weighted = json!({"keys": [[0, 0, 0, 1, 0.3333333, 0.6, 2], [2, 1, 0.5, 0]], "pre": 8, "post": 8});
+        let back = curve_value(&curve_keys(&weighted), &weighted);
+        assert_eq!(curve_key(&back), curve_key(&weighted));
+        assert_eq!(back["keys"][0][6], json!(2));
+        // An edit in Golden (linear) is seen as a change
+        let mut keys = curve_keys(&unity);
+        keys[0].2 = CurveEasing::Linear;
+        assert_ne!(curve_key(&curve_value(&keys, &unity)), curve_key(&unity));
     }
 
     #[test]

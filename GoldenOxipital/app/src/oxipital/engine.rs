@@ -131,13 +131,14 @@ struct Runtime {
     scene: Option<NodeId>,
     /// Values received while the mirror was being rebuilt, applied once it is bound.
     pending_values: Vec<(String, Value)>,
-    /// Gradients received from Unity, applied with a snapshot.
+    /// Gradients and curves received from Unity, applied with a snapshot.
     unity_gradients: Vec<(String, Value)>,
-    /// Gradients edited in Golden, sent with a snapshot.
+    /// Gradients and curves edited in Golden, sent with a snapshot.
     golden_gradients: HashSet<NodeId>,
-    /// Last gradient known on each side (comparable key), to send only real edits.
+    /// Last gradient or curve known on each side (comparable key), to send only real edits.
     gradient_keys: HashMap<String, String>,
-    gradient_modes: HashMap<String, i64>,
+    /// Last gradient or curve received from Unity (its mode, wrap modes and end tangents are kept).
+    structured_last: HashMap<String, Value>,
     preset_catalog: Option<Vec<String>>,
     /// A connection was made: the next full tree decides between restoring Golden's state and taking Unity's.
     restore_armed: bool,
@@ -385,15 +386,14 @@ impl OxipitalEngine {
             if !bound.writable || restore.pushed.contains_key(&bound.path) {
                 continue;
             }
-            let value = if bound.kind == Kind::Gradient {
-                let Some(stops) = mirror::stops_from_snapshot(snapshot, *node) else {
+            let value = if mirror::is_structured(bound.kind) {
+                let last = self.runtime.structured_last.get(&bound.path);
+                let Some(value) = mirror::structured_value(bound.kind, snapshot, *node, last) else {
                     continue;
                 };
-                let mode = self.runtime.gradient_modes.get(&bound.path).copied().unwrap_or(0);
-                let value = mirror::gradient_value(&stops, mode);
                 self.runtime
                     .gradient_keys
-                    .insert(bound.path.clone(), mirror::gradient_key(&value));
+                    .insert(bound.path.clone(), mirror::structured_key(bound.kind, &value));
                 value
             } else {
                 let Some(current) = snapshot.node(*node).and_then(|n| n.param_value.as_ref()) else {
@@ -528,7 +528,7 @@ impl OxipitalEngine {
         let Some(bound) = self.runtime.bindings.by_node.get(&node) else {
             return;
         };
-        if bound.kind == Kind::Gradient {
+        if mirror::is_structured(bound.kind) {
             self.runtime.unity_gradients.push((path.to_string(), value));
             self.wake();
             return;
@@ -625,15 +625,17 @@ impl OxipitalEngine {
             if let Some(tree) = &self.runtime.tree {
                 self.runtime.bindings = mirror::bind(snapshot, scene, &mirror::sectioned(tree));
                 for (path, node) in &self.runtime.bindings.by_path {
-                    if self.runtime.bindings.gradients.contains_key(node) {
-                        if let Some(value) = tree.find(path).and_then(LiveNode::first_value) {
-                            self.runtime
-                                .gradient_keys
-                                .insert(path.clone(), mirror::gradient_key(value));
-                            if let Some(mode) = value.get("mode").and_then(Value::as_i64) {
-                                self.runtime.gradient_modes.insert(path.clone(), mode);
-                            }
-                        }
+                    if !self.runtime.bindings.structured.contains_key(node) {
+                        continue;
+                    }
+                    let Some(kind) = self.runtime.bindings.by_node.get(node).map(|b| b.kind) else {
+                        continue;
+                    };
+                    if let Some(value) = tree.find(path).and_then(LiveNode::first_value) {
+                        self.runtime
+                            .gradient_keys
+                            .insert(path.clone(), mirror::structured_key(kind, value));
+                        self.runtime.structured_last.insert(path.clone(), value.clone());
                     }
                 }
             }
@@ -652,26 +654,29 @@ impl OxipitalEngine {
             let Some(&node) = self.runtime.bindings.by_path.get(&path) else {
                 continue;
             };
+            let Some(kind) = self.runtime.bindings.by_node.get(&node).map(|b| b.kind) else {
+                continue;
+            };
             self.runtime
                 .gradient_keys
-                .insert(path.clone(), mirror::gradient_key(&value));
-            if let Some(mode) = value.get("mode").and_then(Value::as_i64) {
-                self.runtime.gradient_modes.insert(path.clone(), mode);
-            }
+                .insert(path.clone(), mirror::structured_key(kind, &value));
+            self.runtime.structured_last.insert(path.clone(), value.clone());
             let mut edits = EditQueue::new();
-            mirror::update_gradient(&mut edits, self.id(), snapshot, node, &value);
+            mirror::update_structured(kind, &mut edits, self.id(), snapshot, node, &value);
             ctx.edits.pending.extend(edits.drain());
         }
         for node in std::mem::take(&mut self.runtime.golden_gradients) {
-            let Some(path) = self.runtime.bindings.gradients.get(&node).cloned() else {
+            let Some(path) = self.runtime.bindings.structured.get(&node).cloned() else {
                 continue;
             };
-            let Some(stops) = mirror::stops_from_snapshot(snapshot, node) else {
+            let Some(kind) = self.runtime.bindings.by_node.get(&node).map(|b| b.kind) else {
                 continue;
             };
-            let mode = self.runtime.gradient_modes.get(&path).copied().unwrap_or(0);
-            let value = mirror::gradient_value(&stops, mode);
-            let key = mirror::gradient_key(&value);
+            let last = self.runtime.structured_last.get(&path);
+            let Some(value) = mirror::structured_value(kind, snapshot, node, last) else {
+                continue;
+            };
+            let key = mirror::structured_key(kind, &value);
             if self.runtime.gradient_keys.get(&path) == Some(&key) {
                 continue;
             }
@@ -707,11 +712,12 @@ impl OxipitalEngine {
     }
 
     fn gradient_of(&self, snapshot: &ProcessTreeSnapshot, node: NodeId) -> Option<NodeId> {
-        // A stop parameter's parent is the stop, whose parent is the gradient
+        // A stop parameter's parent is the stop, whose parent is the gradient; a curve key parameter's parent is the
+        // key, and an easing parameter's parent is the easing, whose parent is the key
         let mut current = Some(node);
-        for _ in 0..3 {
+        for _ in 0..4 {
             let id = current?;
-            if self.runtime.bindings.gradients.contains_key(&id) {
+            if self.runtime.bindings.structured.contains_key(&id) {
                 return Some(id);
             }
             current = snapshot.node(id)?.parent;
@@ -864,14 +870,20 @@ impl Node for OxipitalEngine {
     }
 
     fn on_child_added(&mut self, ctx: &mut ProcessCtx, parent: NodeId, _child: NodeId) {
-        if self.runtime.bindings.gradients.contains_key(&parent) && ctx.tree_snapshot().is_some() {
-            self.runtime.golden_gradients.insert(parent);
-            self.wake();
+        if self.runtime.bindings.structured.is_empty() {
+            return;
+        }
+        // A stop or key added to a gradient / curve, or a parameter added to a new key (its values arrive then)
+        if let Some(snapshot) = ctx.tree_snapshot_arc() {
+            if let Some(owner) = self.gradient_of(&snapshot, parent) {
+                self.runtime.golden_gradients.insert(owner);
+                self.wake();
+            }
         }
     }
 
     fn on_child_removed(&mut self, _ctx: &mut ProcessCtx, parent: NodeId, _child: NodeId) {
-        if self.runtime.bindings.gradients.contains_key(&parent) {
+        if self.runtime.bindings.structured.contains_key(&parent) {
             self.runtime.golden_gradients.insert(parent);
             self.wake();
         }
@@ -924,7 +936,7 @@ impl Node for OxipitalEngine {
             }
             return;
         }
-        if !self.runtime.bindings.gradients.is_empty() {
+        if !self.runtime.bindings.structured.is_empty() {
             if let Some(snapshot) = ctx.tree_snapshot_arc() {
                 if let Some(gradient) = self.gradient_of(&snapshot, param) {
                     self.runtime.golden_gradients.insert(gradient);

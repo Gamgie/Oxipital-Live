@@ -79,3 +79,26 @@ s2=[s for s in stops if val(by[[c for c in s['children'] if by[c]['decl_id']=='p
 c2=[by[c] for c in s2['children'] if by[c]['decl_id']=='color'][0]
 setp(c2,{"Color":[0.0,1.0,0.0,0.5]}); time.sleep(0.6)
 u=unity(G+'/colorOverLife'); ok(u['colors'][1][1:]==[0,1,0] and u['alphas'][1][1]==0.5,'Golden gradient edit -> Unity %s'%u)
+# curve: a Golden curve node, keys with Bezier easings
+def keys_of(by, curve):
+    out=[]
+    for c in curve.get('children',[]):
+        k=by[c]
+        if k['node_type']!='animation_curve_key': continue
+        p={by[x]['decl_id']:by[x] for x in k.get('children',[])}
+        e={by[x]['decl_id']:val(by[x]) for x in p['easing'].get('children',[])} if 'easing' in p else {}
+        out.append((val(p['position'])['Float'],val(p['value'])['Float'],e.get('kind'),e))
+    return sorted(out,key=lambda x:x[0])
+time.sleep(1.2)
+by=snap(); cv=find(by,*LIFE[:-1],'oxp:sizeOverLife')
+ks=keys_of(by,cv)
+ok(cv['node_type']=='animation_curve' and len(ks)==3 and ks[0][2]=={'Enum':'bezier'} and abs(ks[0][3]['out_value']['Float']-1/3)<1e-4,
+   'Unity curve -> Golden curve node, 3 Bezier keys (out handle of key 1 = tangent 2 x 1/3 x 0.5) %s'%[(k[0],k[1],k[2]) for k in ks])
+uset({"COMMAND":"SET","DATA":{G+"/sizeOverLife":{"keys":[[0,1,0,0],[0.25,0,"Infinity","Infinity"],[0.75,2,0,0],[1,0,0,0]],"pre":8,"post":8}}}); time.sleep(1.5)
+by=snap(); cv=find(by,*LIFE[:-1],'oxp:sizeOverLife'); ks=keys_of(by,cv)
+ok(len(ks)==4 and ks[0][2]=={'Enum':'hold'} and ks[1][2]=={'Enum':'hold'},'Unity curve with 4 keys and a stepped key -> Golden keys %s'%[(k[0],k[1],k[2]) for k in ks])
+# Golden -> Unity: move key 3's value and make segment 3 linear
+k3=[by[c] for c in cv['children'] if by[c]['node_type']=='animation_curve_key']
+k3=sorted(k3,key=lambda k: val(next(by[x] for x in k['children'] if by[x]['decl_id']=='position'))['Float'])[2]
+setp(next(by[x] for x in k3['children'] if by[x]['decl_id']=='value'),{"Float":3.5}); time.sleep(0.6)
+u=unity(G+'/sizeOverLife'); ok(u['keys'][2][1]==3.5 and u['keys'][0][3]=='Infinity' and len(u['keys'])==4,'Golden curve edit -> Unity %s'%u)
