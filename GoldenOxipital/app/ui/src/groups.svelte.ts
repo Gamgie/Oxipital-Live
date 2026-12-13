@@ -22,9 +22,9 @@ export const GROUP_COMPONENTS: Record<string, GroupKind> = {
 
 export const PARTS: Record<GroupKind, { part: GroupPart; label: string; icon: string }[]> = {
 	orbs: [
-		{ part: 'pattern', label: 'Pattern', icon: '◇' },
 		{ part: 'emitter', label: 'Emitter', icon: '✺' },
-		{ part: 'rendering', label: 'Rendering', icon: '◐' }
+		{ part: 'rendering', label: 'Rendering', icon: '◐' },
+		{ part: 'pattern', label: 'Pattern', icon: '◇' }
 	],
 	forces: [{ part: 'pattern', label: 'Pattern', icon: '◇' }],
 	lights: [
