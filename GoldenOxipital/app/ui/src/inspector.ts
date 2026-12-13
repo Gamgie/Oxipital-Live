@@ -3,6 +3,8 @@
 // active type's rig only.
 import { appState, registerNodeInspectorMatcher, type UiNodeDto } from 'golden_ui';
 import CameraInspector from './CameraInspector.svelte';
+import GroupInspector from './GroupInspector.svelte';
+import { groupComponent } from './groups.svelte';
 
 const node = (id: number | string | bigint) => appState.session?.getNodeData(id as never) ?? null;
 
@@ -145,6 +147,10 @@ export function registerOxipitalInspectors() {
 		(n) => n.node_type === 'folder' && isComponent(n, 'VideoInput'),
 		{ childFilter: videoInputChildVisible }
 	);
+	// Orb, force and light groups: Pattern + Shared Orb / Force / Light, in categories (MapGyver2-like)
+	registerNodeInspectorMatcher('oxipital.dancer-group', (n) => n.node_type === 'folder' && groupComponent(n) != null, {
+		component: GroupInspector
+	});
 	registerNodeInspectorMatcher('oxipital.cameras', hasCameraController, { component: CameraInspector });
 	registerNodeInspectorMatcher(
 		'oxipital.camera-projection',

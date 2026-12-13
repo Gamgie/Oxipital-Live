@@ -25,6 +25,12 @@ branche `GoldenOxipital`, protocole dans `Live/PROTOCOL.md`) et reproduit toute 
   Standard ou d'un type (Radial, Axial...) ou un groupe de lumières ; « − » retire le dernier. Cliquer une ligne l'ouvre
   dans l'Inspector et surligne ses dancers dans la vue 3D. Les forces au-delà des 4 emplacements de l'OrbVFX sont grisées
   avec ⚠. Ce panneau, Camera et Presets se rajoutent tout seuls à une disposition enregistrée qui ne les a pas.
+- **Groupes comme MapGyver2** : chaque groupe d'orbes, de forces ou de lumières a deux parties, *Pattern* (où sont ses
+  dancers : nombre, motif, taille, orientation, maître, composants de motif) et *Shared Orb / Force / Light* (ce qu'est
+  chaque dancer). L'Inspector d'un groupe les montre l'une sous l'autre ; dans le Particle Editor, les lignes *Pattern* et
+  *Shared* sous le groupe sélectionné n'en montrent qu'une. Les champs sont rangés en catégories courtes (l'Appearance
+  d'OrbGroup est découpée en Color, Color Over Life, Color By Speed, Particles, Mesh & Lit, Texture ; les valeurs calculées
+  par Unity vont sous *Internal*, replié). Présentation seulement : les adresses Unity ne changent pas.
 - **Sections** : les paramètres de chaque composant sont rangés en sections repliables, une par `[Header]` du script C#.
   Une force d'un type donné n'affiche que *General Parameters* et la section de son type (toutes en *Standard*).
 - **Caméra** : l'inspecteur de l'objet *Cameras* montre en haut la projection (seules les sections du mode choisi), puis le

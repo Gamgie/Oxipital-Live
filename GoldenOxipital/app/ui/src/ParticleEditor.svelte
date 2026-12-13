@@ -7,6 +7,7 @@
 	import { sendSetParamIntent } from 'golden_ui/store/ui-intents';
 	import View3D from './View3D.svelte';
 	import CameraPanel from './CameraPanel.svelte';
+	import { groupFocus, type GroupPart } from './groups.svelte';
 	import {
 		ancestors,
 		balletOutline,
@@ -49,6 +50,10 @@
 		connected = engine?.connected ?? false;
 		categories = engine ? balletOutline(engine.id) : [];
 		selected = selectedNodeId();
+		if (groupFocus.node != null && selected !== groupFocus.node) {
+			groupFocus.node = null;
+			groupFocus.part = 'all';
+		}
 	}
 
 	onMount(() => {
@@ -81,6 +86,14 @@
 		if (id == null) return;
 		menu = null;
 		await sendSetParamIntent(id as never, { kind: 'trigger' }, 'Coalesce');
+	}
+
+	const SHARED: Record<string, string> = { orbs: 'Shared Orb', forces: 'Shared Force', lights: 'Shared Light' };
+
+	function openItem(item: BalletItem, part: GroupPart) {
+		groupFocus.node = item.id;
+		groupFocus.part = part;
+		selectNode(item.id);
 	}
 
 	function toggle(kind: string) {
@@ -148,9 +161,9 @@
 								<li role="treeitem" aria-selected={selectedItem?.id === item.id}>
 									<button
 										class="row"
-										class:selected={selectedItem?.id === item.id}
+										class:selected={selectedItem?.id === item.id && (groupFocus.node !== item.id || groupFocus.part === 'all')}
 										class:noslot={noSlot}
-										onclick={() => selectNode(item.id)}
+										onclick={() => openItem(item, 'all')}
 										title={noSlot
 											? `${item.label}: no force slot left in the orbs' VFX (${FORCE_SLOTS} max), it acts on no particle`
 											: `${item.label}: open in the Inspector`}>
@@ -162,6 +175,20 @@
 											<span class="dancers" title="Dancers">{Math.round(item.dancers)}</span>
 										{/if}
 									</button>
+									{#if selectedItem?.id === item.id}
+										<button
+											class="row part"
+											class:selected={groupFocus.node === item.id && groupFocus.part === 'pattern'}
+											onclick={() => openItem(item, 'pattern')}>
+											<span class="part-icon">◈</span>Pattern
+										</button>
+										<button
+											class="row part"
+											class:selected={groupFocus.node === item.id && groupFocus.part === 'shared'}
+											onclick={() => openItem(item, 'shared')}>
+											<span class="part-icon">✦</span>{SHARED[category.kind]}
+										</button>
+									{/if}
 								</li>
 							{/if}
 						{/each}
@@ -317,6 +344,14 @@
 	}
 	.row.selected {
 		background: color-mix(in srgb, var(--gc-color-selection, #4a7dff) 28%, transparent);
+	}
+	.row.part {
+		padding-left: 34px;
+		opacity: 0.85;
+	}
+	.part-icon {
+		color: var(--gc-color-selection, #c06bff);
+		width: 1em;
 	}
 	.row.noslot .name {
 		opacity: 0.5;
