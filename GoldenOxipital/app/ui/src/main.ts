@@ -40,20 +40,20 @@ const userPanels: UserPanelDefinitionMap = {
 };
 
 // Golden's default workbench, plus the Oxipital panels next to the dashboard. `required` panels are added back to a
-// saved layout that lacks them (a layout saved by an older version), next to the 3D view.
+// saved layout that lacks them (a layout saved by an older version). The 3D view lives inside the Particle Editor;
+// the standalone "3D View" panel type stays registered so older layouts still open (close its tab).
 const initialPanels: PanelSpawnRequest[] = [
 	{ panelId: 'outliner', panelType: 'outliner', initialWidth: 16 * rem, maximumWidth: 30 * rem },
-	{ panelId: 'view3d', panelType: 'oxipitalView', position: { referencePanelId: 'outliner', direction: 'right' }, inactive: true },
-	{ panelId: 'particles', panelType: 'oxipitalParticles', required: true, position: { referencePanelId: 'view3d', direction: 'within' } },
-	{ panelId: 'camera', panelType: 'oxipitalCamera', required: true, position: { referencePanelId: 'view3d', direction: 'within' }, inactive: true },
-	{ panelId: 'presets', panelType: 'oxipitalPresets', required: true, position: { referencePanelId: 'view3d', direction: 'within' }, inactive: true },
-	{ panelId: 'dashboard', panelType: 'dashboard', position: { referencePanelId: 'view3d', direction: 'within' }, inactive: true },
+	{ panelId: 'particles', panelType: 'oxipitalParticles', required: true, position: { referencePanelId: 'outliner', direction: 'right' } },
+	{ panelId: 'camera', panelType: 'oxipitalCamera', required: true, position: { referencePanelId: 'particles', direction: 'within' }, inactive: true },
+	{ panelId: 'presets', panelType: 'oxipitalPresets', required: true, position: { referencePanelId: 'particles', direction: 'within' }, inactive: true },
+	{ panelId: 'dashboard', panelType: 'dashboard', position: { referencePanelId: 'particles', direction: 'within' }, inactive: true },
 	{
 		panelId: 'logger',
 		panelType: 'logger',
 		initialHeight: 14 * rem,
 		minimumHeight: 8 * rem,
-		position: { referencePanelId: 'view3d', direction: 'below' }
+		position: { referencePanelId: 'particles', direction: 'below' }
 	},
 	{ panelId: 'warnings', panelType: 'warnings', position: { referencePanelId: 'logger', direction: 'within' }, inactive: true },
 	{
@@ -61,7 +61,7 @@ const initialPanels: PanelSpawnRequest[] = [
 		panelType: 'inspector',
 		initialWidth: 30 * rem,
 		minimumWidth: 22 * rem,
-		position: { referencePanelId: 'view3d', direction: 'right' }
+		position: { referencePanelId: 'particles', direction: 'right' }
 	}
 ] as PanelSpawnRequest[];
 

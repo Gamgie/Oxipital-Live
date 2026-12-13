@@ -7,7 +7,7 @@
 	import { sendSetParamIntent } from 'golden_ui/store/ui-intents';
 	import View3D from './View3D.svelte';
 	import CameraPanel from './CameraPanel.svelte';
-	import { groupFocus, type GroupPart } from './groups.svelte';
+	import { displayName, groupFocus, KIND_ICON, PARTS, type GroupPart } from './groups.svelte';
 	import {
 		ancestors,
 		balletOutline,
@@ -52,7 +52,7 @@
 		selected = selectedNodeId();
 		if (groupFocus.node != null && selected !== groupFocus.node) {
 			groupFocus.node = null;
-			groupFocus.part = 'all';
+			groupFocus.part = 'root';
 		}
 	}
 
@@ -88,7 +88,11 @@
 		await sendSetParamIntent(id as never, { kind: 'trigger' }, 'Coalesce');
 	}
 
-	const SHARED: Record<string, string> = { orbs: 'Shared Orb', forces: 'Shared Force', lights: 'Shared Light' };
+	let expanded = $state<number[]>([]);
+	const isExpanded = (item: BalletItem) => expanded.includes(item.id) || selectedItem?.id === item.id;
+	function toggleItem(item: BalletItem) {
+		expanded = isExpanded(item) ? expanded.filter((id) => id !== item.id) : [...expanded, item.id];
+	}
 
 	function openItem(item: BalletItem, part: GroupPart) {
 		groupFocus.node = item.id;
@@ -158,36 +162,36 @@
 						{#each category.items as item, index (item.id)}
 							{#if matches(item)}
 								{@const noSlot = category.kind === 'forces' && index >= FORCE_SLOTS}
-								<li role="treeitem" aria-selected={selectedItem?.id === item.id}>
-									<button
+								<li role="treeitem" aria-selected={selectedItem?.id === item.id} aria-expanded={isExpanded(item)}>
+									<div
 										class="row"
-										class:selected={selectedItem?.id === item.id && (groupFocus.node !== item.id || groupFocus.part === 'all')}
-										class:noslot={noSlot}
-										onclick={() => openItem(item, 'all')}
-										title={noSlot
-											? `${item.label}: no force slot left in the orbs' VFX (${FORCE_SLOTS} max), it acts on no particle`
-											: `${item.label}: open in the Inspector`}>
-										<span class="dot" style:background={color(item.path)}></span>
-										<span class="name">{item.label}</span>
-										{#if item.type}<span class="tag">{item.type}</span>{/if}
-										{#if noSlot}<span class="warn">⚠</span>{/if}
-										{#if item.dancers !== undefined}
-											<span class="dancers" title="Dancers">{Math.round(item.dancers)}</span>
-										{/if}
-									</button>
-									{#if selectedItem?.id === item.id}
+										class:selected={selectedItem?.id === item.id && (groupFocus.node !== item.id || groupFocus.part === 'root')}
+										class:noslot={noSlot}>
+										<button class="chev" class:open={isExpanded(item)} onclick={() => toggleItem(item)} aria-label="Expand">▸</button>
 										<button
-											class="row part"
-											class:selected={groupFocus.node === item.id && groupFocus.part === 'pattern'}
-											onclick={() => openItem(item, 'pattern')}>
-											<span class="part-icon">◈</span>Pattern
+											class="label"
+											onclick={() => openItem(item, 'root')}
+											title={noSlot
+												? `${displayName(item.label)}: no force slot left in the orbs' VFX (${FORCE_SLOTS} max), it acts on no particle`
+												: `${displayName(item.label)}: open in the Inspector`}>
+											<span class="kind" style:color={color(item.path)}>{KIND_ICON[category.kind]}</span>
+											<span class="name">{displayName(item.label)}</span>
+											{#if item.type}<span class="tag">{item.type}</span>{/if}
+											{#if noSlot}<span class="warn">⚠</span>{/if}
+											{#if item.dancers !== undefined}
+												<span class="dancers" title="Members">{Math.round(item.dancers)}</span>
+											{/if}
 										</button>
-										<button
-											class="row part"
-											class:selected={groupFocus.node === item.id && groupFocus.part === 'shared'}
-											onclick={() => openItem(item, 'shared')}>
-											<span class="part-icon">✦</span>{SHARED[category.kind]}
-										</button>
+									</div>
+									{#if isExpanded(item)}
+										{#each PARTS[category.kind] as p (p.part)}
+											<button
+												class="row child"
+												class:selected={groupFocus.node === item.id && groupFocus.part === p.part}
+												onclick={() => openItem(item, p.part)}>
+												<span class="part-icon">{p.icon}</span><span class="name">{p.label}</span>
+											</button>
+										{/each}
 									{/if}
 								</li>
 							{/if}
@@ -336,31 +340,55 @@
 	}
 	.row {
 		width: 100%;
+		box-sizing: border-box;
+		display: flex;
+		align-items: center;
+		gap: 0;
+		text-align: left;
+		padding: 0;
+		border-radius: 3px;
+		min-height: 1.6rem;
+	}
+	.row .label {
+		flex: 1;
+		min-width: 0;
 		display: flex;
 		align-items: center;
 		gap: 6px;
+		padding: 3px 6px 3px 2px;
 		text-align: left;
-		padding: 3px 6px 3px 16px;
+	}
+	.chev {
+		width: 1.2rem;
+		flex: none;
+		padding: 0;
+		font-size: 9px;
+		opacity: 0.6;
+		transition: transform 0.1s;
+	}
+	.chev.open {
+		transform: rotate(90deg);
+	}
+	.kind {
+		width: 1rem;
+		text-align: center;
+		flex: none;
+	}
+	.row.child {
+		gap: 6px;
+		padding: 3px 6px 3px calc(1.2rem + 1rem + 6px);
 	}
 	.row.selected {
 		background: color-mix(in srgb, var(--gc-color-selection, #4a7dff) 28%, transparent);
 	}
-	.row.part {
-		padding-left: 34px;
-		opacity: 0.85;
-	}
 	.part-icon {
 		color: var(--gc-color-selection, #c06bff);
-		width: 1em;
+		width: 1rem;
+		text-align: center;
+		flex: none;
 	}
 	.row.noslot .name {
 		opacity: 0.5;
-	}
-	.dot {
-		width: 9px;
-		height: 9px;
-		border-radius: 50%;
-		flex: none;
 	}
 	.name {
 		flex: 1;

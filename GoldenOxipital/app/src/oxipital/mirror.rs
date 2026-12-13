@@ -9,7 +9,7 @@ use golden_core::color::Color;
 use golden_core::edit::{Edit, EditQueue, NodeTree};
 use golden_core::node::{
     CurveEasing, CurveHandle, CurveKeyNode, CurveNode, DeclId, Folder, GradientInterpolation, GradientNode,
-    GradientStopNode, Node, NodeId, curve_from_snapshot, gradient_from_snapshot,
+    GradientStopNode, Node, NodeId, NodeMetaPatch, curve_from_snapshot, gradient_from_snapshot,
 };
 use golden_core::parameter::{
     ParamValue, Parameter, ParameterChangeCheck, ParameterConstraints, ParameterEnumDomainPolicy,
@@ -906,8 +906,25 @@ fn is_manager(node: &LiveNode) -> bool {
     })
 }
 
+/// Console name of a GameObject: "Orb Group 1" shows as "Orb 1" (MapGyver2-like; Unity keeps its names).
+pub fn object_label(name: &str) -> String {
+    let full = label(name);
+    for kind in ["Orb", "Force", "Light"] {
+        if let Some(rest) = full.strip_prefix(&format!("{kind} Group ")) {
+            if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+                return format!("{kind} {rest}");
+            }
+        }
+    }
+    full
+}
+
+fn container_label(name: &str, node: &LiveNode) -> String {
+    if node.section { name.to_string() } else { object_label(name) }
+}
+
 fn container_tree(name: &str, node: &LiveNode, lists: &Lists) -> NodeTree {
-    let mut folder = Folder::new_schema_owned(if node.section { name.to_string() } else { label(name) });
+    let mut folder = Folder::new_schema_owned(container_label(name, node));
     folder.node_data_mut().meta.decl_id = DeclId(container_decl(name, node));
     let mut tree = NodeTree::new(folder);
     if is_manager(node) {
@@ -1036,7 +1053,19 @@ impl Plan<'_> {
                     .snapshot
                     .find_child_by_decl_id(id, &container_decl(name, child))
                 {
-                    Some(existing) => self.contents(existing, child),
+                    Some(existing) => {
+                        let wanted = container_label(name, child);
+                        if self.snapshot.node(existing).is_some_and(|n| n.label != wanted) {
+                            self.edits.push_from(
+                                self.source,
+                                Edit::PatchMeta {
+                                    node: existing,
+                                    patch: NodeMetaPatch { label: Some(wanted), ..Default::default() },
+                                },
+                            );
+                        }
+                        self.contents(existing, child)
+                    }
                     None => self.insert(id, container_tree(name, child, self.lists)),
                 }
             }
@@ -1252,6 +1281,10 @@ mod tests {
         assert_eq!(label("colorOverLife"), "Color Over Life");
         assert_eq!(label("Orb_Group_1"), "Orb Group 1");
         assert_eq!(label("OrbGroup"), "Orb Group");
+        assert_eq!(object_label("Orb_Group_12"), "Orb 12");
+        assert_eq!(object_label("Force_Group_1"), "Force 1");
+        assert_eq!(object_label("Orb_Groups"), "Orb Groups");
+        assert_eq!(object_label("Light_Group_A"), "Light Group A");
         assert_eq!(label("life"), "Life");
     }
 

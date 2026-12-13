@@ -1,86 +1,213 @@
-// MapGyver2-like groups: a dancer group (orbs, forces, lights) shows as two parts, its Pattern (where its dancers
-// are: count, patterns, size, orientation, master) and its Shared Orb / Force / Light (what each dancer is). The
-// fields stay where Unity has them (same addresses); only the presentation regroups them into clear categories.
+// MapGyver2-like groups. In the console an orb group is "Orb 1" with three children, Pattern (where its members are),
+// Emitter (how particles are born and move) and Rendering (how they look); the Orb itself holds the simulation
+// settings (capacity, pause, reset, bounds). A force is "Force 1" (its force settings) with a Pattern; a light is
+// "Light 1" (its light) with a Pattern and Effects. Unity keeps its fields and addresses (dancers, OrbGroup...):
+// only the presentation changes. Each part shows short sections, with clear labels and tooltips, and the fields that
+// only matter in some modes (Lit material, bounds, master...) show only then.
 import { appState, type UiNodeDto } from 'golden_ui';
 
-export type GroupPart = 'all' | 'pattern' | 'shared';
+export type GroupKind = 'orbs' | 'forces' | 'lights';
+/** 'root' = the group itself (Orb 1: simulation; Force 1: the force; Light 1: the light). */
+export type GroupPart = 'root' | 'pattern' | 'emitter' | 'rendering' | 'effects';
 
 /** Which part of which group the Particle Editor asked the Inspector to show. */
-export const groupFocus = $state<{ node: number | null; part: GroupPart }>({ node: null, part: 'all' });
+export const groupFocus = $state<{ node: number | null; part: GroupPart }>({ node: null, part: 'root' });
 
-/** Group component short class name → its kind and the label of its shared part. */
-export const GROUP_COMPONENTS: Record<string, { kind: 'orbs' | 'forces' | 'lights'; shared: string }> = {
-	OrbGroup: { kind: 'orbs', shared: 'Shared Orb' },
-	FakeOrbGroup: { kind: 'orbs', shared: 'Shared Orb' },
-	StandardForceGroup: { kind: 'forces', shared: 'Shared Force' },
-	LightGroup: { kind: 'lights', shared: 'Shared Light' }
+export const GROUP_COMPONENTS: Record<string, GroupKind> = {
+	OrbGroup: 'orbs',
+	FakeOrbGroup: 'orbs',
+	StandardForceGroup: 'forces',
+	LightGroup: 'lights'
 };
 
-/** [Header]s of DancerGroup (common to every group): they belong to the pattern. */
-const PATTERN_HEADERS = new Set(['Patterns', 'Animation', 'Dancer', 'Master']);
-/** Pattern components on a group's GameObject. */
-const PATTERN_COMPONENTS = new Set([
-	'CircleDancePattern',
-	'LineDancePattern',
-	'ManualDancePattern',
-	'NBodyProblemPattern',
-	'NoiseDancePattern'
-]);
+export const PARTS: Record<GroupKind, { part: GroupPart; label: string; icon: string }[]> = {
+	orbs: [
+		{ part: 'pattern', label: 'Pattern', icon: '◇' },
+		{ part: 'emitter', label: 'Emitter', icon: '✺' },
+		{ part: 'rendering', label: 'Rendering', icon: '◐' }
+	],
+	forces: [{ part: 'pattern', label: 'Pattern', icon: '◇' }],
+	lights: [
+		{ part: 'pattern', label: 'Pattern', icon: '◇' },
+		{ part: 'effects', label: 'Effects', icon: '∿' }
+	]
+};
+export const KIND_ICON: Record<GroupKind, string> = { orbs: '●', forces: '➹', lights: '✹' };
+export const ROOT_LABEL: Record<GroupKind, string> = { orbs: 'Orb', forces: 'Force', lights: 'Light' };
 
-export interface Category {
-	key: string;
-	label: string;
-	params: UiNodeDto[];
-	/** Folded when first shown. */
-	folded?: boolean;
+/** "Orb Group 1" → "Orb 1" (Unity keeps its names). */
+export const displayName = (label: string) => label.replace(/^(Orb|Force|Light) Group (\d+)$/, '$1 $2');
+
+type Values = (field: string) => unknown;
+interface Spec {
+	part: GroupPart;
+	section: string;
+	label?: string;
+	tip?: string;
+	/** Shown only when this returns true. */
+	when?: (v: Values) => boolean;
 }
+const HIDDEN = 'hidden';
 
-/** Categories of the pattern part, by field. Fields not listed keep their C# [Header]. */
-const PATTERN_CATEGORIES: [string, string[]][] = [
-	['Dancers', ['count', 'dancerIntensity', 'dancerSize', 'dancerHyperSize', 'dancerSizeSpread', 'dancerWeightSizeFactor', 'countDeadZone']],
-	['Pattern Shape', ['patternSize', 'patternSizeSpread', 'patternAxisSpread']],
-	['Pattern Motion', ['patternSpeed', 'patternSpeedRandom', 'patternTimeOffset']],
-	['Orientation', ['dancerRotation', 'dancerLookAt', 'dancerLookAtMode']],
-	['Master', ['targetMasterBallet', 'masterBalletTransition', 'masterSyncIntensity', 'masterSyncSize']]
-];
+const LIT = new Set(['LitCube', 'LitSphere', 'LitMesh']);
+const masterOn = (v: Values) => typeof v('targetMasterBallet') === 'string' && v('targetMasterBallet') !== 'None';
+const boundsOn = (v: Values) => v('boundsMode') != null && v('boundsMode') !== 'Off';
 
-/** Categories of an orb group's own fields (OrbGroup has 30 fields under "Appearance" alone). */
-const ORB_CATEGORIES: [string, string[]][] = [
-	['Emitter', ['life', 'emitterShape', 'emitterScale', 'emitterSurfaceFactor', 'emitterVolumeFactor']],
-	['Emitter Noise', ['emitterPositionNoise', 'emitterPositionNoiseFrequency', 'emitterPositionNoiseRadius']],
-	['Infinite Life', ['infiniteLife', 'infiniteCount', 'maxInfiniteParticles']],
-	['Color', ['color', 'alpha', 'hdrMultiplier']],
-	['Color Over Life', ['colorLife', 'colorOverLife', 'colorLifeRange', 'colorLifeBlend']],
-	['Color By Speed', ['colorSpeed', 'colorOverSpeed', 'colorSpeedRange', 'colorSpeedBlend', 'colorMaxSpeed', 'alphaSpeedThreshold']],
-	['Particles', ['particleSize', 'particleHyperSize', 'renderType']],
-	['Mesh & Lit', ['meshOpacity', 'meshColorIntensity', 'metallic', 'smoothness', 'lightIntensity']],
-	['Texture', ['textureOpacity', 'textureFolderPath', 'textureName', 'useSpoutTexture']],
-	['Physics', ['forceWeight', 'drag', 'velocityDrag', 'noisyDrag', 'noisyDragFrequency', 'activateCollision', 'opticalFlowWeight']],
-	['Bounds', ['boundsMode', 'boundsSize', 'boundsStrength', 'boundsCenter']]
+/** Fields of DancerGroup / BaseManager, common to orbs, forces and lights: the Pattern. */
+const PATTERN: Record<string, Omit<Spec, 'part'>> = {
+	count: { section: 'Pattern', label: 'Members', tip: 'Number of members (dancers) of the group. A fraction fades the last one in or out.' },
+	patternSize: { section: 'Pattern', label: 'Size', tip: 'Size of the pattern (circle radius, line length...).' },
+	patternSizeSpread: { section: 'Pattern', label: 'Size Spread', tip: 'Spreads the members away from or towards the centre, member by member.' },
+	patternAxisSpread: { section: 'Pattern', label: 'Axis Spread', tip: 'Spreads the members along the pattern axis.' },
+	patternSpeed: { section: 'Animation', label: 'Animation Speed', tip: 'Speed of the choreography (negative = backwards, 0 = still).' },
+	patternSpeedRandom: { section: 'Animation', label: 'Speed Random', tip: 'Each member moves at a slightly different speed.' },
+	patternTimeOffset: { section: 'Animation', label: 'Phase', tip: 'Offset of the choreography in time (0 to 1 = one cycle).' },
+	ResetPattern: { section: 'Animation', label: 'Reset Pattern', tip: 'Restarts the choreography from its start.' },
+	dancerIntensity: { section: 'Members', label: 'Intensity', tip: 'Intensity of every member (light, force strength).' },
+	dancerSize: { section: 'Members', label: 'Member Size', tip: 'Size of each member (emitter size, force radius, light mesh).' },
+	dancerHyperSize: { section: 'Members', label: 'Hyper Size', tip: 'Makes the members much bigger (size x (1 + 100 x this)).' },
+	dancerSizeSpread: { section: 'Members', label: 'Size Spread', tip: 'Random size difference between members.' },
+	dancerWeightSizeFactor: { section: 'Members', label: 'Fade Size', tip: 'How much a member appearing or leaving grows from / shrinks to nothing (0 = fades in intensity only).' },
+	countDeadZone: { section: 'Members', label: 'Count Dead Zone', tip: 'How a fractional member count fades the last member.' },
+	dancerRotation: { section: 'Orientation', label: 'Rotation', tip: 'Rotation of each member (degrees).' },
+	dancerLookAt: { section: 'Orientation', label: 'Look At', tip: 'Direction or point the members face.' },
+	dancerLookAtMode: { section: 'Orientation', label: 'Look At Mode', tip: '0 = local direction, 1 = towards the group centre, 2 = a world point.' },
+	targetMasterBallet: { section: 'Follow', label: 'Follow Group', tip: 'Another group this one follows: its member i goes where the leader\'s member i is. None = free.' },
+	masterBalletTransition: { section: 'Follow', label: 'Transition', tip: 'Seconds to move onto the leader, or back to its own pattern.', when: masterOn },
+	masterSyncIntensity: { section: 'Follow', label: 'Sync Intensity', tip: 'The members also take the intensity of their leader member.', when: masterOn },
+	masterSyncSize: { section: 'Follow', label: 'Sync Size', tip: 'The members also take the size of their leader member.', when: masterOn },
+	UpdateDancers: { section: HIDDEN }
+};
+
+/** OrbGroup's own fields: Orb (simulation), Emitter, Rendering. */
+const ORB: Record<string, Spec> = {
+	paused: { part: 'root', section: 'Simulation', label: 'Paused', tip: 'Freezes the particles of this orb.' },
+	ResetParticles: { part: 'root', section: 'Simulation', label: 'Reset', tip: 'Restarts the particles of this orb (even while paused).' },
+	maxInfiniteParticles: { part: 'root', section: 'Simulation', label: 'Capacity', tip: 'Maximum number of particles of this orb in infinite life.' },
+	boundsMode: { part: 'root', section: 'Bounds', label: 'Bounds', tip: 'Keeps the particles in a box. Wall: they bounce. Soft: pulled back in. Wrap: back in through the opposite face.' },
+	boundsSize: { part: 'root', section: 'Bounds', label: 'Size', tip: 'Size of the box (world units).', when: boundsOn },
+	boundsStrength: { part: 'root', section: 'Bounds', label: 'Strength', tip: 'Wall: bounce (0 = slide, 1 = elastic). Soft: how hard they are pulled back.', when: boundsOn },
+	boundsCenter: { part: 'root', section: 'Bounds', label: 'Center', tip: 'Offset of the box centre from the orb (world axes).', when: boundsOn },
+
+	emitting: { part: 'emitter', section: 'Emission', label: 'Emitting', tip: 'Off: no new particle is born (the living ones finish their life).' },
+	dancerIntensity: { part: 'emitter', section: 'Emission', label: 'Rate', tip: 'Emission rate (infinite life: share of the capacity kept alive).' },
+	life: { part: 'emitter', section: 'Emission', label: 'Life', tip: 'Lifetime of a particle (seconds).' },
+	infiniteLife: { part: 'emitter', section: 'Emission', label: 'Infinite Life', tip: 'Particles never die: Rate x Capacity particles stay alive.' },
+	emitterShape: { part: 'emitter', section: 'Emission', label: 'Shape', tip: 'Shape the particles are born on or in.' },
+	emitterScale: { part: 'emitter', section: 'Emission', label: 'Shape Scale', tip: 'Scale of the emitter shape on each axis.' },
+	emitterSurfaceFactor: { part: 'emitter', section: 'Emission', label: 'Surface', tip: 'Share of particles born on the surface of the shape.' },
+	emitterVolumeFactor: { part: 'emitter', section: 'Emission', label: 'Volume', tip: 'Share of particles born inside the shape.' },
+	emitterPositionNoise: { part: 'emitter', section: 'Emission', label: 'Position Noise', tip: 'Moves the birth positions with a noise, relative to the member size (0.5 = half its size).' },
+	emitterPositionNoiseFrequency: { part: 'emitter', section: 'Emission', label: 'Noise Frequency', tip: 'Frequency of the position noise.', when: (v) => Number(v('emitterPositionNoise')) > 0 },
+	emitterPositionNoiseRadius: { part: 'emitter', section: 'Emission', label: 'Noise Radius', tip: 'Where the noise applies: 1 = the whole member, less = only near its centre.', when: (v) => Number(v('emitterPositionNoise')) > 0 },
+	forceWeight: { part: 'emitter', section: 'Physics', label: 'Force Weight', tip: 'How much the forces move these particles.' },
+	drag: { part: 'emitter', section: 'Physics', label: 'Drag', tip: 'Slows the particles down.' },
+	velocityDrag: { part: 'emitter', section: 'Physics', label: 'Velocity Drag', tip: 'Drag growing with the speed.' },
+	noisyDrag: { part: 'emitter', section: 'Physics', label: 'Noisy Drag', tip: 'Drag varying in space with a noise.' },
+	noisyDragFrequency: { part: 'emitter', section: 'Physics', label: 'Noisy Drag Frequency', tip: 'Frequency of the noisy drag.', when: (v) => Number(v('noisyDrag')) > 0 },
+	activateCollision: { part: 'emitter', section: 'Physics', label: 'Collision', tip: 'Collision of the particles (not active in the engine yet).' },
+
+	color: { part: 'rendering', section: 'Color', label: 'Color', tip: 'Main colour of the particles (HDR).' },
+	alpha: { part: 'rendering', section: 'Color', label: 'Alpha', tip: 'Opacity of the particles.' },
+	hdrMultiplier: { part: 'rendering', section: 'Color', label: 'Glow', tip: 'HDR boost of the colours (bloom).' },
+	lightIntensity: { part: 'rendering', section: 'Color', label: 'Light Intensity', tip: 'Intensity of the lights carried by the members, if any.' },
+	colorOverLife: { part: 'rendering', section: 'Color Over Life', label: 'Color Over Life', tip: 'Colour of a particle from its birth (left) to its death (right).' },
+	colorLifeBlend: { part: 'rendering', section: 'Color Over Life', label: 'Blend', tip: 'How much the colour over life replaces the main colour (0 = not at all).' },
+	colorOverSpeed: { part: 'rendering', section: 'Color Over Speed', label: 'Color Over Speed', tip: 'Colour of a particle from still (left) to Max Speed (right).' },
+	colorSpeedBlend: { part: 'rendering', section: 'Color Over Speed', label: 'Blend', tip: 'How much the colour over speed applies (0 = not at all).' },
+	colorMaxSpeed: { part: 'rendering', section: 'Color Over Speed', label: 'Max Speed', tip: 'Speed reaching the right end of the gradient.', when: (v) => Number(v('colorSpeedBlend')) > 0 },
+	alphaSpeedThreshold: { part: 'rendering', section: 'Color Over Speed', label: 'Alpha Speed Threshold', tip: 'Particles slower than this fade out (0 = off).' },
+	renderType: { part: 'rendering', section: 'Particles', label: 'Render Type', tip: 'Unlit: glowing points (opaque or additive). Lit: cubes, spheres or a mesh lit by the scene lights.' },
+	particleSize: { part: 'rendering', section: 'Particles', label: 'Size', tip: 'Size of a particle.' },
+	particleHyperSize: { part: 'rendering', section: 'Particles', label: 'Hyper Size', tip: 'Makes the particles much bigger (size x (1 + 100 x this)).' },
+	meshOpacity: { part: 'rendering', section: 'Particles', label: 'Mesh Opacity', tip: 'Opacity of the emitter mesh drawn with the particles.' },
+	meshColorIntensity: { part: 'rendering', section: 'Particles', label: 'Mesh Color Intensity', tip: 'Brightness of the emitter mesh.' },
+	metallic: { part: 'rendering', section: 'Particles', label: 'Metallic', tip: '0 = plastic, 1 = metal (reflects its surroundings).', when: (v) => LIT.has(String(v('renderType'))) },
+	smoothness: { part: 'rendering', section: 'Particles', label: 'Smoothness', tip: '0 = rough, 1 = mirror (sharp highlights).', when: (v) => LIT.has(String(v('renderType'))) },
+
+	// Set aside for now (textures, custom mesh, optical flow goes to the forces, grid emission does not exist yet),
+	// legacy colours replaced by the gradients, values Unity computes itself
+	textureOpacity: { part: 'root', section: HIDDEN },
+	textureFolderPath: { part: 'root', section: HIDDEN },
+	textureName: { part: 'root', section: HIDDEN },
+	useSpoutTexture: { part: 'root', section: HIDDEN },
+	customMeshName: { part: 'root', section: HIDDEN },
+	opticalFlowWeight: { part: 'root', section: HIDDEN },
+	gridDimension: { part: 'root', section: HIDDEN },
+	gridDensity: { part: 'root', section: HIDDEN },
+	colorLife: { part: 'root', section: HIDDEN },
+	colorLifeRange: { part: 'root', section: HIDDEN },
+	colorSpeed: { part: 'root', section: HIDDEN },
+	colorSpeedRange: { part: 'root', section: HIDDEN },
+	infiniteCount: { part: 'root', section: HIDDEN },
+	particleSizeOut: { part: 'root', section: HIDDEN },
+	sizeOverLife: { part: 'rendering', section: 'Particles', label: 'Size Over Life' }
+};
+
+/** Light group: the light, then the effects. Unlisted fields keep their [Header] in the root part. */
+const LIGHT_EFFECT_HEADERS = new Set(['Oscillation', 'Beat', 'Colour noise']);
+
+/** Pattern components on a group's GameObject: the shapes, stacked like modifiers. */
+export const SHAPES: { component: string; label: string; icon: string; tip: string }[] = [
+	{ component: 'CircleDancePattern', label: 'Circle', icon: '○', tip: 'Members on a circle (group local XY plane).' },
+	{ component: 'LineDancePattern', label: 'Line', icon: '─', tip: 'Members on a line, with an optional oscillation across it.' },
+	{ component: 'NoiseDancePattern', label: 'Noise', icon: '≈', tip: 'Each member wanders around its place.' },
+	{ component: 'ManualDancePattern', label: 'Manual', icon: '✥', tip: 'Members placed by hand.' },
+	{ component: 'NBodyProblemPattern', label: 'Gravity', icon: '☍', tip: 'Members attract each other (n-body).' }
 ];
-/** Values the orb group computes itself or reserves (read by the VFX): shown folded under "Internal". */
-const ORB_INTERNAL = new Set([
-	'particleSizeOut',
-	'boundsCenterOut',
-	'boundsStep',
-	'infiniteRankBase',
-	'gridDimension',
-	'gridDensity',
-	'customMeshName'
-]);
+const SHAPE_FIELDS: Record<string, { label: string; tip: string; section?: string }> = {
+	weight: { label: 'Amount', tip: 'How much this shape applies (0 = off).' },
+	blendMode: { label: 'Blend', tip: 'Add: adds to the shapes above. Multiply: scales them. Replace: replaces them.' },
+	speedWeight: { label: 'Speed', tip: 'Speed of this shape\'s own animation.' },
+	oscilatingDirection: { label: 'Oscillation', tip: 'Oscillation across the line.' },
+	oscilatingSize: { label: 'Oscillation Size', tip: 'Size of the oscillation.' },
+	lineAxis: { label: 'Line Axis', tip: 'Direction of the line (pattern space). Z with a Circle makes a helix.' },
+	oscillationAxis: { label: 'Oscillation Axis', tip: 'Direction of the oscillation across the line.' },
+	amplitude: { label: 'Amplitude', tip: 'How far each member wanders (group units).' },
+	frequency: { label: 'Frequency', tip: 'How fast it wanders (Hz).' },
+	axes: { label: 'Axes', tip: 'Wandering on each axis (0 = none on that axis).' },
+	seed: { label: 'Seed', tip: 'Another seed gives other paths.' },
+	G: { label: 'Gravity', tip: 'Gravitational constant.' },
+	bodyMass: { label: 'Mass', tip: 'Mass of each member.' }
+};
 
 const node = (id: number | string | bigint) => appState.session?.getNodeData(id as never) ?? null;
 export const childrenOf = (n: UiNodeDto | null | undefined) =>
 	(n?.children ?? []).map((id) => node(id)).filter((c): c is UiNodeDto => c != null);
 
-export interface GroupParts {
+/** A parameter with the console's label and tooltip (Unity's [Tooltip] wins when it has one). */
+export interface Item {
+	node: UiNodeDto;
+	label: string | null;
+	tip: string | null;
+}
+function relabel(param: UiNodeDto, label?: string, tip?: string): Item {
+	return { node: param, label: label ?? null, tip: param.meta.description || tip || null };
+}
+
+export interface Section {
+	key: string;
+	label: string;
+	params: Item[];
+}
+
+export interface Shape {
+	label: string;
+	icon: string;
+	tip: string;
 	component: UiNodeDto;
-	componentName: string;
-	sharedLabel: string;
-	pattern: Category[];
-	patterns: UiNodeDto[];
-	shared: Category[];
-	others: UiNodeDto[];
+	weight: UiNodeDto | null;
+	active: boolean;
+	params: Item[];
+}
+
+export interface GroupView {
+	kind: GroupKind;
+	name: string;
+	component: UiNodeDto;
+	sections: Record<GroupPart, Section[]>;
+	shapes: Shape[];
+	transform: Item[];
 }
 
 /** The group component of a group's GameObject folder, if it has one. */
@@ -89,7 +216,7 @@ export function groupComponent(object: UiNodeDto): UiNodeDto | null {
 	return childrenOf(object).find((c) => c.decl_id.startsWith('oxn:') && c.decl_id.slice(4) in GROUP_COMPONENTS) ?? null;
 }
 
-/** A field with its C# [Header] ('' when it has none). */
+/** Fields (and triggers) of a component with their C# [Header] ('' when none). */
 function fields(component: UiNodeDto): [UiNodeDto, string][] {
 	const out: [UiNodeDto, string][] = [];
 	for (const child of childrenOf(component)) {
@@ -100,32 +227,8 @@ function fields(component: UiNodeDto): [UiNodeDto, string][] {
 	return out;
 }
 
-function categorize(
-	list: [UiNodeDto, string][],
-	order: [string, string[]][],
-	sectionVisible: (header: string) => boolean,
-	internal: Set<string>
-): Category[] {
-	const byName = new Map<string, string>();
-	for (const [label, names] of order) for (const n of names) byName.set(n, label);
-	const cats = new Map<string, Category>();
-	for (const [label] of order) cats.set(label, { key: label, label, params: [] });
-	const internals: Category = { key: '__internal', label: 'Internal', params: [], folded: true };
-	for (const [param, header] of list) {
-		const name = param.decl_id.slice(4);
-		if (internal.has(name)) {
-			internals.params.push(param);
-			continue;
-		}
-		if (!sectionVisible(header)) continue;
-		const label = byName.get(name) ?? (header || 'General');
-		if (!cats.has(label)) cats.set(label, { key: label, label, params: [] });
-		cats.get(label)!.params.push(param);
-	}
-	const result = [...cats.values()].filter((c) => c.params.length);
-	if (internals.params.length) result.push(internals);
-	return result;
-}
+const paramValue = (p: UiNodeDto | undefined): unknown =>
+	p?.data.kind === 'parameter' ? (p.data.param.value as { value?: unknown } | undefined)?.value : undefined;
 
 // StandardForceGroup.ForceType → the [Header] of its section
 const FORCE_SECTIONS: Record<string, string> = {
@@ -139,29 +242,92 @@ const FORCE_SECTIONS: Record<string, string> = {
 	Spiral: 'Spiral'
 };
 
-export function groupParts(object: UiNodeDto): GroupParts | null {
+export function groupView(object: UiNodeDto): GroupView | null {
 	const component = groupComponent(object);
 	if (!component) return null;
-	const componentName = component.decl_id.slice(4);
+	const kind = GROUP_COMPONENTS[component.decl_id.slice(4)];
 	const all = fields(component);
-	const patternFields = all.filter(([, h]) => h === '' || PATTERN_HEADERS.has(h));
-	const sharedFields = all.filter(([, h]) => h !== '' && !PATTERN_HEADERS.has(h));
+	const byName = new Map(all.map(([p]) => [p.decl_id.slice(4), p]));
+	const values: Values = (f) => paramValue(byName.get(f));
+	const sections: Record<GroupPart, Map<string, Section>> = {
+		root: new Map(),
+		pattern: new Map(),
+		emitter: new Map(),
+		rendering: new Map(),
+		effects: new Map()
+	};
+	// Section order: as first declared in the tables, then as met
+	const add = (part: GroupPart, section: string, p: UiNodeDto, label?: string, tip?: string) => {
+		const map = sections[part];
+		if (!map.has(section)) map.set(section, { key: section, label: section, params: [] });
+		map.get(section)!.params.push(relabel(p, label, tip));
+	};
+	const order = (part: GroupPart, specs: [string, { section: string; part?: GroupPart }][]) => {
+		for (const [, s] of specs)
+			if ((s.part ?? 'pattern') === part && s.section !== HIDDEN && !sections[part].has(s.section))
+				sections[part].set(s.section, { key: s.section, label: s.section, params: [] });
+	};
+	order('pattern', Object.entries(PATTERN));
+	if (kind === 'orbs') for (const part of ['root', 'emitter', 'rendering'] as GroupPart[]) order(part, Object.entries(ORB));
+
 	let sectionVisible = (_h: string) => true;
-	if (componentName === 'StandardForceGroup') {
-		const type = sharedFields.concat(patternFields).find(([p]) => p.decl_id === 'oxp:forceType')?.[0];
-		const value = type?.data.kind === 'parameter' ? type.data.param.value?.value : null;
-		if (typeof value === 'string' && value in FORCE_SECTIONS)
-			sectionVisible = (h) => h === 'General Parameters' || h === FORCE_SECTIONS[value];
+	if (kind === 'forces') {
+		const type = values('forceType');
+		if (typeof type === 'string' && type in FORCE_SECTIONS)
+			sectionVisible = (h) => h === 'General Parameters' || h === FORCE_SECTIONS[type];
 	}
-	const isOrb = GROUP_COMPONENTS[componentName].kind === 'orbs';
-	const objects = childrenOf(object).filter((c) => c.decl_id.startsWith('oxn:') && c.node_id !== component.node_id);
+	for (const [p, header] of all) {
+		const name = p.decl_id.slice(4);
+		const own = kind === 'orbs' ? ORB[name] : undefined;
+		const common = PATTERN[name];
+		// An orb's intensity is its emission rate
+		const spec: Spec | undefined = own ?? (common ? { part: 'pattern', ...common } : undefined);
+		if (spec) {
+			if (spec.section === HIDDEN || (spec.when && !spec.when(values))) continue;
+			add(spec.part, spec.section, p, spec.label, spec.tip);
+			continue;
+		}
+		if (!sectionVisible(header)) continue;
+		const part: GroupPart = kind === 'lights' && LIGHT_EFFECT_HEADERS.has(header) ? 'effects' : 'root';
+		add(part, header || 'General', p);
+	}
+
+	const objects = childrenOf(object).filter((c) => c.decl_id.startsWith('oxn:'));
+	const shapes: Shape[] = [];
+	for (const s of SHAPES) {
+		const c = objects.find((o) => o.decl_id === `oxn:${s.component}`);
+		if (!c) continue;
+		const shapeFields = fields(c);
+		const weight = shapeFields.find(([p]) => p.decl_id === 'oxp:weight')?.[0] ?? null;
+		shapes.push({
+			...s,
+			component: c,
+			weight,
+			active: Number(paramValue(weight ?? undefined) ?? 1) > 0,
+			params: shapeFields.map(([p]) => {
+					const f = SHAPE_FIELDS[p.decl_id.slice(4)];
+					return relabel(p, f?.label, f?.tip);
+				})
+		});
+	}
+	const transformNode = objects.find((o) => o.decl_id === 'oxn:Transform');
+	const transform = childrenOf(transformNode)
+		.filter((p) => p.decl_id.startsWith('oxp:') && !/scale/i.test(p.decl_id))
+		.map((p) => relabel(p, /rot/i.test(p.decl_id) ? 'Rotation' : /pos/i.test(p.decl_id) ? 'Position' : undefined));
+
+	const done = (m: Map<string, Section>) => [...m.values()].filter((s) => s.params.length);
 	return {
+		kind,
+		name: displayName(object.meta.label),
 		component,
-		componentName,
-		sharedLabel: GROUP_COMPONENTS[componentName].shared,
-		pattern: categorize(patternFields, PATTERN_CATEGORIES, () => true, new Set()),
-		patterns: objects.filter((c) => PATTERN_COMPONENTS.has(c.decl_id.slice(4))),
-		shared: categorize(sharedFields, isOrb ? ORB_CATEGORIES : [], sectionVisible, isOrb ? ORB_INTERNAL : new Set()),
-		others: objects.filter((c) => !PATTERN_COMPONENTS.has(c.decl_id.slice(4)))
+		sections: {
+			root: done(sections.root),
+			pattern: done(sections.pattern),
+			emitter: done(sections.emitter),
+			rendering: done(sections.rendering),
+			effects: done(sections.effects)
+		},
+		shapes,
+		transform
 	};
 }
