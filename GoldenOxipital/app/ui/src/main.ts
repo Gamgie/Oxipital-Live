@@ -5,6 +5,7 @@ import type { UiDiscoveryDto } from 'golden_ui/generated/rust_protocol/UiDiscove
 import View3D from './View3D.svelte';
 import PresetsPanel from './PresetsPanel.svelte';
 import CameraPanel from './CameraPanel.svelte';
+import ParticleEditor from './ParticleEditor.svelte';
 import { registerOxipitalInspectors } from './inspector';
 
 registerOxipitalInspectors();
@@ -16,6 +17,11 @@ const discovery: UiDiscoveryDto = await (await fetch('/.well-known/golden-ui')).
 const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 
 const userPanels: UserPanelDefinitionMap = {
+	oxipitalParticles: {
+		title: 'Particle Editor',
+		description: 'Orbs, forces and lights of the ballet, with the 3D view (like MapGyver2).',
+		component: ParticleEditor
+	},
 	oxipitalView: {
 		title: '3D View',
 		description: 'Dancers of the Oxipital scene, live from Unity.',
@@ -33,12 +39,14 @@ const userPanels: UserPanelDefinitionMap = {
 	}
 };
 
-// Golden's default workbench, plus the 3D view next to the dashboard
+// Golden's default workbench, plus the Oxipital panels next to the dashboard. `required` panels are added back to a
+// saved layout that lacks them (a layout saved by an older version), next to the 3D view.
 const initialPanels: PanelSpawnRequest[] = [
 	{ panelId: 'outliner', panelType: 'outliner', initialWidth: 16 * rem, maximumWidth: 30 * rem },
-	{ panelId: 'view3d', panelType: 'oxipitalView', position: { referencePanelId: 'outliner', direction: 'right' } },
-	{ panelId: 'camera', panelType: 'oxipitalCamera', position: { referencePanelId: 'view3d', direction: 'within' }, inactive: true },
-	{ panelId: 'presets', panelType: 'oxipitalPresets', position: { referencePanelId: 'view3d', direction: 'within' }, inactive: true },
+	{ panelId: 'view3d', panelType: 'oxipitalView', position: { referencePanelId: 'outliner', direction: 'right' }, inactive: true },
+	{ panelId: 'particles', panelType: 'oxipitalParticles', required: true, position: { referencePanelId: 'view3d', direction: 'within' } },
+	{ panelId: 'camera', panelType: 'oxipitalCamera', required: true, position: { referencePanelId: 'view3d', direction: 'within' }, inactive: true },
+	{ panelId: 'presets', panelType: 'oxipitalPresets', required: true, position: { referencePanelId: 'view3d', direction: 'within' }, inactive: true },
 	{ panelId: 'dashboard', panelType: 'dashboard', position: { referencePanelId: 'view3d', direction: 'within' }, inactive: true },
 	{
 		panelId: 'logger',

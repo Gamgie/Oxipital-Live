@@ -20,6 +20,11 @@ branche `GoldenOxipital`, protocole dans `Live/PROTOCOL.md`) et reproduit toute 
 - **Groupes à la volée** : sur chaque manager (composant qui a un `count`), les boutons *Add* / *Remove* ajoutent ou
   retirent un groupe ; le miroir suit. Sur *Force Groups*, *Add Radial*, *Add Axial*… ajoutent une force d'un seul type
   (champ `forceType` du groupe).
+- **Particle Editor** (comme l'éditeur de particules de MapGyver2) : à gauche la liste du ballet (Orbs, Forces, Lights,
+  recherche), à droite la vue 3D et l'image de la caméra en incrustation. « + » ajoute un groupe d'orbes, une force
+  Standard ou d'un type (Radial, Axial...) ou un groupe de lumières ; « − » retire le dernier. Cliquer une ligne l'ouvre
+  dans l'Inspector et surligne ses dancers dans la vue 3D. Les forces au-delà des 4 emplacements de l'OrbVFX sont grisées
+  avec ⚠. Ce panneau, Camera et Presets se rajoutent tout seuls à une disposition enregistrée qui ne les a pas.
 - **Sections** : les paramètres de chaque composant sont rangés en sections repliables, une par `[Header]` du script C#.
   Une force d'un type donné n'affiche que *General Parameters* et la section de son type (toutes en *Standard*).
 - **Caméra** : l'inspecteur de l'objet *Cameras* montre en haut la projection (seules les sections du mode choisi), puis le

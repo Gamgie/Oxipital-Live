@@ -7,7 +7,19 @@
 	import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 	import { listEngines, nodeForPath, pollStream, selectNode, type EngineInfo } from './engines';
 
-	let { panelApi }: { panelApi?: { observeVisibility?: (l: (v: boolean) => void) => () => void } } = $props();
+	let {
+		panelApi,
+		highlight = null,
+		legend = true,
+		onGroups
+	}: {
+		panelApi?: { observeVisibility?: (l: (v: boolean) => void) => () => void };
+		/** Address of the selected group (Particle Editor): the other groups are dimmed. */
+		highlight?: string | null;
+		legend?: boolean;
+		/** Called with the streamed group addresses when they change (their colours follow this order). */
+		onGroups?: (groups: string[]) => void;
+	} = $props();
 
 	const STRIDE = 40;
 	const HEADER = 16;
@@ -107,11 +119,12 @@
 			positions[n * 3 + 1] = y;
 			positions[n * 3 + 2] = z;
 			const c = groupColor(group);
-			const k = 0.35 + 0.65 * Math.min(1, Math.max(0, intensity));
+			const dim = highlight != null && groups[group] !== highlight;
+			const k = (0.35 + 0.65 * Math.min(1, Math.max(0, intensity))) * (dim ? 0.18 : 1);
 			colors[n * 3] = c.r * k;
 			colors[n * 3 + 1] = c.g * k;
 			colors[n * 3 + 2] = c.b * k;
-			sizes[n] = Math.max(0.02, scale) * (0.4 + 0.6 * Math.min(1, Math.max(0, intensity)));
+			sizes[n] = Math.max(0.02, scale) * (0.4 + 0.6 * Math.min(1, Math.max(0, intensity))) * (highlight != null && !dim ? 1.6 : 1);
 			itemGroups[n] = group;
 			if (group < perGroup.length) perGroup[group]++;
 			n++;
@@ -167,7 +180,10 @@
 				try {
 					const reply = await pollStream(engine.id, lastSequence);
 					if (reply) {
-						if (reply.groups.join('|') !== groups.join('|')) groups = reply.groups;
+						if (reply.groups.join('|') !== groups.join('|')) {
+							groups = reply.groups;
+							onGroups?.(groups);
+						}
 						if (reply.frame) {
 							lastSequence = reply.sequence;
 							readFrame(decode(reply.frame));
@@ -317,7 +333,7 @@
 	{#if status}
 		<div class="overlay status">{status}</div>
 	{/if}
-	{#if groups.length}
+	{#if legend && groups.length}
 		<div class="overlay legend">
 			{#each groups as group, i (group)}
 				<button class="group" onclick={() => pickGroup(group)} title={`${group} (click: select in the inspector)`}>
