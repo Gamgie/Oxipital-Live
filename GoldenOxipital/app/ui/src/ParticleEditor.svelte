@@ -1,13 +1,15 @@
 <script lang="ts">
 	// Particle Editor (like MapGyver2's): the ballet's orbs, forces and lights in a list next to the 3D view.
-	// "+" adds an orb group, a force of a given type (Standard, Radial, Axial...) or a light group; clicking a row
-	// opens the group in the Inspector and highlights its dancers in the 3D view. Everything goes through the
+	// One "+" at the top adds an orb, a force of a given type (Standard, Radial, Axial...) or a light; clicking a row
+	// opens the group in the Inspector (its parts are the Inspector's tabs) and highlights its dancers in the 3D view. Everything goes through the
 	// engine's mirrored nodes (Add / Add <Type> / Remove triggers), so the outliner, MIDI mappings and this panel agree.
 	import { onDestroy, onMount } from 'svelte';
 	import { sendSetParamIntent } from 'golden_ui/store/ui-intents';
 	import View3D from './View3D.svelte';
 	import CameraPanel from './CameraPanel.svelte';
-	import { displayName, groupFocus, KIND_ICON, PARTS, type GroupPart } from './groups.svelte';
+	import { displayName, groupFocus, type GroupPart } from './groups.svelte';
+	import { balletIcon, type BalletIcon } from './balletIcons';
+	import Icon from './Icon.svelte';
 	import {
 		ancestors,
 		balletOutline,
@@ -28,7 +30,7 @@
 	let selected = $state<number | null>(null);
 	let connected = $state(false);
 	let query = $state('');
-	let menu = $state<BalletCategory['kind'] | null>(null);
+	let menu = $state(false);
 	let streamGroups = $state<string[]>([]);
 	let saved = (() => {
 		try {
@@ -84,15 +86,24 @@
 
 	async function fire(id: number | undefined) {
 		if (id == null) return;
-		menu = null;
+		menu = false;
 		await sendSetParamIntent(id as never, { kind: 'trigger' }, 'Coalesce');
 	}
 
-	let expanded = $state<number[]>([]);
-	const isExpanded = (item: BalletItem) => expanded.includes(item.id) || selectedItem?.id === item.id;
-	function toggleItem(item: BalletItem) {
-		expanded = isExpanded(item) ? expanded.filter((id) => id !== item.id) : [...expanded, item.id];
-	}
+	/** The "+" menu: every kind of item the ballet's managers can add. */
+	let addItems = $derived.by(() => {
+		const out: { label: string; icon: BalletIcon; id: number }[] = [];
+		for (const c of categories) {
+			if (c.kind === 'forces') {
+				if (c.add != null) out.push({ label: 'Standard Force', icon: balletIcon('forces', 'Standard'), id: c.add });
+				for (const [type, id] of c.typed) out.push({ label: `${type} Force`, icon: balletIcon('forces', type), id });
+			} else if (c.add != null) {
+				out.push({ label: c.kind === 'orbs' ? 'Orb' : 'Light', icon: balletIcon(c.kind), id: c.add });
+			}
+		}
+		const order = (l: string) => (l === 'Orb' ? 0 : l === 'Light' ? 2 : 1);
+		return out.sort((a, b) => order(a.label) - order(b.label));
+	});
 
 	function openItem(item: BalletItem, part: GroupPart) {
 		groupFocus.node = item.id;
@@ -105,7 +116,7 @@
 	}
 
 	function closeMenu(event: MouseEvent) {
-		if (!(event.target as Element).closest?.('.add-menu, .add')) menu = null;
+		if (!(event.target as Element).closest?.('.add-menu, .add')) menu = false;
 	}
 </script>
 
@@ -113,7 +124,17 @@
 
 <section class="editor">
 	<aside class="outliner" aria-label="Ballet">
-		<input class="search" type="search" placeholder="Search ballet…" bind:value={query} />
+		<div class="top">
+			<input class="search" type="search" placeholder="Search ballet…" bind:value={query} />
+			<button class="add" title="Add an orb, a force or a light" disabled={!addItems.length} onclick={() => (menu = !menu)}>+</button>
+			{#if menu}
+				<div class="add-menu" role="menu">
+					{#each addItems as entry (entry.label)}
+						<button role="menuitem" onclick={() => fire(entry.id)}><Icon icon={entry.icon} />{entry.label}</button>
+					{/each}
+				</div>
+			{/if}
+		</div>
 		{#if !categories.length}
 			<p class="empty">
 				{connected ? 'No orb, force or light manager in the scene.' : 'Unity not connected (Play mode?).'}
@@ -122,12 +143,9 @@
 		{#each categories as category (category.kind)}
 			{@const open = !collapsed.includes(category.kind)}
 			<div class="category">
-				<header>
-					<button class="fold" onclick={() => toggle(category.kind)} aria-expanded={open}>
-						<span class="chevron" class:open>▸</span>
-						{category.label}
-						<span class="count">{category.items.length}</span>
-					</button>
+				<button class="fold" onclick={() => toggle(category.kind)} aria-expanded={open}>
+					<span class="chevron" class:open>›</span>
+					<span class="cat-name">{category.label}</span>
 					{#if category.kind === 'forces'}
 						<span
 							class="slots"
@@ -135,63 +153,38 @@
 							title="The orbs' VFX reads {FORCE_SLOTS} force groups: the next ones act on no particle">
 							{Math.min(category.items.length, FORCE_SLOTS)}/{FORCE_SLOTS}
 						</span>
+					{:else}
+						<span class="count">{category.items.length}</span>
 					{/if}
-					<button
-						class="icon"
-						title="Remove the last {category.label.toLowerCase().replace(/s$/, '')} group"
-						disabled={!category.items.length || category.remove == null}
-						onclick={() => fire(category.remove)}>−</button>
-					<button
-						class="icon add"
-						title="Add"
-						disabled={category.add == null}
-						onclick={() =>
-							category.typed.length ? (menu = menu === category.kind ? null : category.kind) : fire(category.add)}
-						>+</button>
-				</header>
-				{#if menu === category.kind}
-					<div class="add-menu" role="menu">
-						<button role="menuitem" onclick={() => fire(category.add)}>Standard Force</button>
-						{#each category.typed as [type, id] (type)}
-							<button role="menuitem" onclick={() => fire(id)}>{type}</button>
-						{/each}
-					</div>
-				{/if}
+				</button>
 				{#if open}
 					<ul role="tree">
 						{#each category.items as item, index (item.id)}
 							{#if matches(item)}
 								{@const noSlot = category.kind === 'forces' && index >= FORCE_SLOTS}
-								<li role="treeitem" aria-selected={selectedItem?.id === item.id} aria-expanded={isExpanded(item)}>
-									<div
-										class="row"
-										class:selected={selectedItem?.id === item.id && (groupFocus.node !== item.id || groupFocus.part === 'root')}
-										class:noslot={noSlot}>
-										<button class="chev" class:open={isExpanded(item)} onclick={() => toggleItem(item)} aria-label="Expand">▸</button>
-										<button
-											class="label"
-											onclick={() => openItem(item, 'root')}
-											title={noSlot
-												? `${displayName(item.label)}: no force slot left in the orbs' VFX (${FORCE_SLOTS} max), it acts on no particle`
-												: `${displayName(item.label)}: open in the Inspector`}>
-											<span class="kind" style:color={color(item.path)}>{KIND_ICON[category.kind]}</span>
-											<span class="name">{displayName(item.label)}</span>
-											{#if item.type}<span class="tag">{item.type}</span>{/if}
-											{#if noSlot}<span class="warn">⚠</span>{/if}
-											{#if item.dancers !== undefined}
-												<span class="dancers" title="Members">{Math.round(item.dancers)}</span>
-											{/if}
-										</button>
-									</div>
-									{#if isExpanded(item)}
-										{#each PARTS[category.kind] as p (p.part)}
-											<button
-												class="row child"
-												class:selected={groupFocus.node === item.id && groupFocus.part === p.part}
-												onclick={() => openItem(item, p.part)}>
-												<span class="part-icon">{p.icon}</span><span class="name">{p.label}</span>
-											</button>
-										{/each}
+								{@const last = index === category.items.length - 1}
+								<li
+									role="treeitem"
+									aria-selected={selectedItem?.id === item.id}
+									class="row"
+									class:selected={selectedItem?.id === item.id}
+									class:noslot={noSlot}>
+									<button
+										class="label"
+										onclick={() => openItem(item, 'root')}
+										title={noSlot
+											? `${displayName(item.label)}: no force slot left in the orbs' VFX (${FORCE_SLOTS} max), it acts on no particle`
+											: `${displayName(item.label)}${item.type ? ` (${item.type})` : ''}: open in the Inspector`}>
+										<span class="dot" style:background={color(item.path)} title="Its colour in the 3D view"></span>
+										<Icon icon={balletIcon(category.kind, item.type)} />
+										<span class="name">{displayName(item.label)}</span>
+										{#if noSlot}<span class="warn">⚠</span>{/if}
+										{#if item.dancers !== undefined}
+											<span class="dancers" title="Members">{Math.round(item.dancers)}</span>
+										{/if}
+									</button>
+									{#if last && category.remove != null}
+										<button class="remove" title="Remove {displayName(item.label)}" onclick={() => fire(category.remove)}>×</button>
 									{/if}
 								</li>
 							{/if}
@@ -222,74 +215,38 @@
 		width: 100%;
 		height: 100%;
 		min-height: 0;
-		font: 12px system-ui, sans-serif;
-		color: var(--gc-color-text, #ddd);
+		font: 13px/1.35 Inter, 'Segoe UI', system-ui, sans-serif;
+		color: #d6dbe4;
 	}
 	.outliner {
 		display: flex;
 		flex-direction: column;
-		gap: 0.3rem;
-		width: clamp(11rem, 26%, 17rem);
+		gap: 2px;
+		width: clamp(12rem, 28%, 18rem);
 		flex: none;
 		min-height: 0;
 		overflow: auto;
-		padding: 0.3rem;
+		padding: 6px;
 		background: var(--gc-color-panel, #15151c);
 		border-right: 1px solid #8da6c326;
 	}
+	.top {
+		position: relative;
+		display: flex;
+		gap: 6px;
+		align-items: center;
+		margin-bottom: 4px;
+	}
 	.search {
-		width: 100%;
+		flex: 1;
+		min-width: 0;
 		box-sizing: border-box;
 		font: inherit;
-		padding: 3px 6px;
-		border-radius: 4px;
+		padding: 4px 8px;
+		border-radius: 5px;
 		border: 1px solid #8da6c340;
 		background: #0006;
 		color: inherit;
-	}
-	.empty {
-		opacity: 0.6;
-		margin: 0.5rem 0.2rem;
-	}
-	.category header {
-		display: flex;
-		align-items: center;
-		gap: 2px;
-		margin-top: 0.2rem;
-	}
-	.fold {
-		flex: 1;
-		display: flex;
-		align-items: center;
-		gap: 5px;
-		text-align: left;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-		font-size: 11px;
-		opacity: 0.85;
-	}
-	.chevron {
-		display: inline-block;
-		transition: transform 0.1s;
-	}
-	.chevron.open {
-		transform: rotate(90deg);
-	}
-	.count,
-	.dancers {
-		opacity: 0.55;
-		font-weight: 400;
-	}
-	.slots {
-		font-size: 10px;
-		padding: 0 4px;
-		border-radius: 3px;
-		background: #ffffff14;
-		opacity: 0.8;
-	}
-	.slots.full {
-		background: #c8641e55;
 	}
 	button {
 		font: inherit;
@@ -297,95 +254,126 @@
 		background: none;
 		border: none;
 		cursor: pointer;
-		padding: 2px 4px;
-		border-radius: 3px;
-	}
-	button:hover:not(:disabled) {
-		background: color-mix(in srgb, var(--gc-color-text, #fff) 12%, transparent);
+		padding: 0;
+		border-radius: 4px;
 	}
 	button:disabled {
 		opacity: 0.3;
 		cursor: default;
 	}
-	.icon {
-		width: 1.4rem;
-		font-size: 14px;
-		line-height: 1;
+	.add {
+		flex: none;
+		width: 22px;
+		height: 22px;
+		border-radius: 50%;
+		background: var(--gc-color-selection, #c044b8);
+		color: #fff;
+		font-size: 16px;
+		line-height: 22px;
+		font-weight: 600;
 	}
-	.category {
-		position: relative;
+	.add:hover:not(:disabled) {
+		filter: brightness(1.2);
 	}
 	.add-menu {
 		position: absolute;
 		right: 0;
-		top: 1.6rem;
-		z-index: 5;
+		top: 28px;
+		z-index: 20;
 		display: flex;
 		flex-direction: column;
-		min-width: 9rem;
-		padding: 3px;
-		background: var(--gc-color-panel, #1c1c26);
+		min-width: 12rem;
+		padding: 4px;
+		background: #1e1e26;
 		border: 1px solid #8da6c340;
-		border-radius: 5px;
-		box-shadow: 0 4px 16px #0008;
+		border-radius: 6px;
+		box-shadow: 0 6px 20px #000a;
 	}
 	.add-menu button {
+		display: flex;
+		align-items: center;
+		justify-content: flex-start;
+		gap: 10px;
 		text-align: left;
-		padding: 4px 8px;
+		padding: 5px 10px;
+	}
+	.add-menu button:hover,
+	.fold:hover,
+	.row:hover {
+		background: color-mix(in srgb, var(--gc-color-text, #fff) 9%, transparent);
+	}
+	.empty {
+		opacity: 0.6;
+		margin: 0.5rem 0.2rem;
+	}
+	.fold {
+		width: 100%;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 4px 4px;
+		margin-top: 4px;
+		text-align: left;
+		font-weight: 500;
+		color: #9aa6b8;
+	}
+	.cat-name {
+		flex: 1;
+	}
+	.chevron {
+		display: inline-block;
+		width: 10px;
+		font-size: 14px;
+		line-height: 1;
+		transition: transform 0.1s;
+	}
+	.chevron.open {
+		transform: rotate(90deg);
+	}
+	.count,
+	.dancers {
+		color: #7d8798;
+		font-size: 12px;
+	}
+	.slots {
+		font-size: 11px;
+		padding: 0 5px;
+		border-radius: 3px;
+		background: #ffffff14;
+	}
+	.slots.full {
+		background: #c8641e55;
 	}
 	ul {
 		list-style: none;
-		margin: 0;
-		padding: 0;
+		margin: 0 0 0 9px;
+		padding: 0 0 0 6px;
+		border-left: 1px solid #8da6c32a;
 	}
 	.row {
-		width: 100%;
-		box-sizing: border-box;
 		display: flex;
 		align-items: center;
-		gap: 0;
-		text-align: left;
-		padding: 0;
-		border-radius: 3px;
-		min-height: 1.6rem;
+		border-radius: 5px;
+		min-height: 28px;
 	}
-	.row .label {
+	.row.selected {
+		background: color-mix(in srgb, var(--gc-color-selection, #c044b8) 30%, transparent);
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gc-color-selection, #c044b8) 70%, transparent);
+	}
+	.label {
 		flex: 1;
 		min-width: 0;
 		display: flex;
 		align-items: center;
-		gap: 6px;
-		padding: 3px 6px 3px 2px;
+		gap: 8px;
+		padding: 4px 6px;
 		text-align: left;
 	}
-	.chev {
-		width: 1.2rem;
+	.dot {
 		flex: none;
-		padding: 0;
-		font-size: 9px;
-		opacity: 0.6;
-		transition: transform 0.1s;
-	}
-	.chev.open {
-		transform: rotate(90deg);
-	}
-	.kind {
-		width: 1rem;
-		text-align: center;
-		flex: none;
-	}
-	.row.child {
-		gap: 6px;
-		padding: 3px 6px 3px calc(1.2rem + 1rem + 6px);
-	}
-	.row.selected {
-		background: color-mix(in srgb, var(--gc-color-selection, #4a7dff) 28%, transparent);
-	}
-	.part-icon {
-		color: var(--gc-color-selection, #c06bff);
-		width: 1rem;
-		text-align: center;
-		flex: none;
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
 	}
 	.row.noslot .name {
 		opacity: 0.5;
@@ -396,11 +384,21 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.tag {
-		font-size: 10px;
-		padding: 0 4px;
-		border-radius: 3px;
-		background: #ffffff18;
+	.remove {
+		flex: none;
+		width: 22px;
+		height: 22px;
+		margin-right: 3px;
+		font-size: 15px;
+		color: #9aa6b8;
+		visibility: hidden;
+	}
+	.row:hover .remove {
+		visibility: visible;
+	}
+	.remove:hover {
+		color: #fff;
+		background: #ff5a5a44;
 	}
 	.warn {
 		color: #f0a040;
@@ -408,11 +406,11 @@
 	.footer {
 		margin-top: auto;
 		padding-top: 0.4rem;
-		opacity: 0.8;
+		color: #9aa6b8;
 	}
 	.footer label {
 		display: flex;
-		gap: 5px;
+		gap: 6px;
 		align-items: center;
 		cursor: pointer;
 	}
