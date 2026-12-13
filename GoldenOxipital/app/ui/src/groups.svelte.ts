@@ -116,7 +116,7 @@ const ORB: Record<string, Spec> = {
 	colorOverLife: { part: 'rendering', section: 'Color Over Life', label: 'Color Over Life', tip: 'Colour of a particle from its birth (left) to its death (right).' },
 	colorLifeBlend: { part: 'rendering', section: 'Color Over Life', label: 'Blend', tip: 'How much the colour over life replaces the main colour (0 = not at all).' },
 	colorOverSpeed: { part: 'rendering', section: 'Color Over Speed', label: 'Color Over Speed', tip: 'Colour of a particle from still (left) to Max Speed (right).' },
-	colorSpeedBlend: { part: 'rendering', section: 'Color Over Speed', label: 'Blend', tip: 'How much the colour over speed applies (0 = not at all).' },
+	colorSpeedBlend: { part: 'rendering', section: 'Color Over Speed', label: 'Blend', tip: 'How much the colour over speed replaces the colour (0 = not at all, 1 = only the gradient).' },
 	colorMaxSpeed: { part: 'rendering', section: 'Color Over Speed', label: 'Max Speed', tip: 'Speed reaching the right end of the gradient.', when: (v) => Number(v('colorSpeedBlend')) > 0 },
 	alphaSpeedThreshold: { part: 'rendering', section: 'Color Over Speed', label: 'Alpha Speed Threshold', tip: 'Particles slower than this fade out (0 = off).' },
 	renderType: { part: 'rendering', section: 'Particles', label: 'Render Type', tip: 'Unlit: glowing points (opaque or additive). Lit: cubes, spheres or a mesh lit by the scene lights.' },
@@ -131,6 +131,8 @@ const ORB: Record<string, Spec> = {
 	// legacy colours replaced by the gradients, values Unity computes itself
 	// Freeze of the VFX (Unity's paused): the console's Simulation shows Emitting instead (Clément, 2026-12-13)
 	paused: { part: 'root', section: HIDDEN },
+	// Same as Reset (Chataigne's "Kill All Particle")
+	killAllParticle: { part: 'root', section: HIDDEN },
 	textureOpacity: { part: 'root', section: HIDDEN },
 	textureFolderPath: { part: 'root', section: HIDDEN },
 	textureName: { part: 'root', section: HIDDEN },
