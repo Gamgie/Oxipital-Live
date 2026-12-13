@@ -96,6 +96,21 @@ export async function pollStream(
 	return value as { groups: string[]; sequence: number; frame: string; connected: boolean };
 }
 
+/** Latest camera image of an engine (see `oxipital.preview` in lib.rs); polling keeps Unity sending images. */
+export async function pollPreview(
+	engineId: number,
+	since: number
+): Promise<{ sequence: number; jpeg: string; width: number; height: number; connected: boolean; rate: number } | null> {
+	return (await appQuery('preview', { engine: engineId, since })) as {
+		sequence: number;
+		jpeg: string;
+		width: number;
+		height: number;
+		connected: boolean;
+		rate: number;
+	} | null;
+}
+
 // ---------------------------------------------------------------- presets panel
 
 async function appQuery(operation: string, payload: unknown): Promise<unknown> {

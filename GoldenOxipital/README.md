@@ -43,6 +43,10 @@ branche `GoldenOxipital`, protocole dans `Live/PROTOCOL.md`) et reproduit toute 
   dans le dossier ouvert, avec une vignette (capture très basse résolution de la Game view de Unity) ; 📷 refait la
   vignette ; ✕ supprime (deux clics) ; glisser une vignette sur un dossier ou sur *..* la déplace ; *+ Folder* crée un
   dossier. Les mêmes actions existent dans le dossier *Presets* du moteur (*Snapshot*, *New Folder*, *Move*).
+- **Vue caméra** (onglet *Camera* à côté de la vue 3D) : ce que rend la caméra Unity (la sortie Spout, mode de projection
+  compris), en petit, quelques images par seconde. Unity n'envoie les images que pendant que l'onglet est affiché.
+  Réglages : *3D View > Camera Preview Rate* (images/s, 10 par défaut, 0 = coupé) et *Camera Preview Width* (480 px).
+  Si l'image est à l'envers, cocher *Preview Flip* sur le Live Server dans Unity.
 - **Vue 3D** (panneau *Oxipital View*) : position, intensité et taille de chaque danseur, et la caméra Unity avec son
   champ de vision, en temps réel (jusqu'à 30 images/s). Clic sur la légende ou double-clic sur un point : sélectionne le
   groupe dans l'inspecteur.
@@ -86,7 +90,8 @@ Unity remonte dans la console.
 ## Limites connues
 
 - Les `Vector4` sont éditables seulement en texte JSON.
-- Pas de vue du rendu caméra dans la console : le Spout ne traverse pas une page web. La vue 3D montre les positions.
+- La vue caméra est un aperçu (JPEG basse résolution, quelques images/s), pas un retour vidéo : pour l'image pleine
+  qualité, le Spout / NDI de Unity.
 - Vérifié contre la scène simulée d'Oxipital Live (dans le cloud) ; **pas encore vérifié** contre la vraie scène Unity
   (environ 3000 paramètres), ni la fenêtre de bureau et le build sous Windows, ni les tableaux de bord sur les paramètres
   du miroir.

@@ -91,6 +91,7 @@ impl ProjectLifecycle for AppNode {
     }
 
     /// `oxipital.presets {"engine"}` / `oxipital.thumbnail {"engine", "name"}`: the Presets panel's list and pictures.
+    /// `oxipital.preview {"engine", "since"}`: the Camera panel polls the latest camera image (and keeps it coming).
     /// `oxipital.stream {"engine": node id, "since": sequence}`: the 3D view polls the latest dancer positions
     /// (the page cannot open its own connection to Unity: the workbench's content security policy only allows
     /// its own host).
@@ -100,7 +101,7 @@ impl ProjectLifecycle for AppNode {
         operation: &str,
         payload: &serde_json::Value,
     ) -> Option<Result<serde_json::Value, String>> {
-        if namespace != "oxipital" || !matches!(operation, "stream" | "presets" | "thumbnail") {
+        if namespace != "oxipital" || !matches!(operation, "stream" | "preview" | "presets" | "thumbnail") {
             return None;
         }
         let wanted = payload.get("engine").and_then(serde_json::Value::as_u64);
@@ -120,6 +121,13 @@ impl ProjectLifecycle for AppNode {
                 Ok(found.stream_snapshot(since))
             }
             "presets" => Ok(found.presets_snapshot()),
+            "preview" => {
+                let since = payload
+                    .get("since")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(u64::MAX);
+                Ok(found.preview_snapshot(since))
+            }
             _ => {
                 let name = payload.get("name").and_then(serde_json::Value::as_str).unwrap_or_default();
                 found.thumbnail(name).ok_or_else(|| format!("no thumbnail for {name}"))

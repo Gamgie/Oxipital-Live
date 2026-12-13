@@ -2,7 +2,7 @@
 
 use super::live::{self, LiveNode, Message};
 use super::mirror::{self, Bindings, Kind, Plan};
-use super::transport::{Incoming, SharedFrame, Transport};
+use super::transport::{Incoming, SharedFrame, SharedPreview, Transport};
 use golden_core::edit::{Edit, EditCompletion, EditCompletionStatus, EditQueue};
 use golden_core::engine::{NodeExecutionRule, NodeWaker};
 use golden_core::events::{Event, EventKind};
@@ -108,6 +108,16 @@ fn one(path: String, value: Value) -> Value {
             description = "Dancer positions per second sent to the 3D View panel (0 = off).",
             widget = "text"
         );
+        preview_rate: i32 = 10 [0..30] (
+            label = "Camera Preview Rate",
+            description = "Images per second of Unity's camera in the Camera panel (0 = off). Sent only while the panel is shown.",
+            widget = "text"
+        );
+        preview_width: i32 = 480 [64..1920] (
+            label = "Camera Preview Width",
+            description = "Width in pixels of the camera preview.",
+            widget = "text"
+        );
     }
     folder(scene, label = "Scene") {}
 )]
@@ -148,6 +158,8 @@ struct Runtime {
     /// Position stream for the 3D view
     frame: SharedFrame,
     stream_groups: Vec<String>,
+    /// Camera preview for the Camera panel
+    preview: SharedPreview,
     /// Presets as Unity lists them, with their thumbnails, for the Presets panel.
     shelf: PresetShelf,
 }
@@ -173,6 +185,29 @@ impl OxipitalEngine {
             Err(_) => (0, String::new()),
         };
         json!({ "groups": self.runtime.stream_groups, "sequence": sequence, "frame": frame, "connected": self.connected.get() })
+    }
+
+    /// Latest camera image for the Camera panel: `{"sequence", "jpeg": base64 (empty when not newer than since),
+    /// "width", "height", "connected", "rate"}`. Polling it is what keeps the preview coming from Unity.
+    pub fn preview_snapshot(&self, since: u64) -> Value {
+        use base64::Engine as _;
+        use std::sync::atomic::Ordering;
+        let link = &self.runtime.preview;
+        link.last_poll_ms.store(super::transport::now_ms(), Ordering::Relaxed);
+        link.rate.store(self.preview_rate.get().clamp(0, 30) as u32, Ordering::Relaxed);
+        link.width.store(self.preview_width.get().clamp(64, 1920) as u32, Ordering::Relaxed);
+        let (sequence, jpeg, width, height) = match link.frame.lock() {
+            Ok(latest) if latest.sequence != since && !latest.jpeg.is_empty() => (
+                latest.sequence,
+                base64::engine::general_purpose::STANDARD.encode(&latest.jpeg),
+                latest.width,
+                latest.height,
+            ),
+            Ok(latest) => (latest.sequence, String::new(), latest.width, latest.height),
+            Err(_) => (0, String::new(), 0, 0),
+        };
+        json!({ "sequence": sequence, "jpeg": jpeg, "width": width, "height": height,
+                "connected": self.connected.get(), "rate": self.preview_rate.get() })
     }
 
     /// The Presets panel's view: `{"connected", "selected", "folders", "presets": [{"name", "scope", "saved",
@@ -277,6 +312,7 @@ impl OxipitalEngine {
             host,
             port,
             self.runtime.frame.clone(),
+            self.runtime.preview.clone(),
             move || {
                 let _ = waker.wake();
             },

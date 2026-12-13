@@ -4,6 +4,7 @@ import type { PanelSpawnRequest, UserPanelDefinitionMap } from 'golden_ui';
 import type { UiDiscoveryDto } from 'golden_ui/generated/rust_protocol/UiDiscoveryDto';
 import View3D from './View3D.svelte';
 import PresetsPanel from './PresetsPanel.svelte';
+import CameraPanel from './CameraPanel.svelte';
 import { registerOxipitalInspectors } from './inspector';
 
 registerOxipitalInspectors();
@@ -20,6 +21,11 @@ const userPanels: UserPanelDefinitionMap = {
 		description: 'Dancers of the Oxipital scene, live from Unity.',
 		component: View3D
 	},
+	oxipitalCamera: {
+		title: 'Camera',
+		description: "What Unity's camera renders, small and a few times a second.",
+		component: CameraPanel
+	},
 	oxipitalPresets: {
 		title: 'Presets',
 		description: 'Presets of the Oxipital scene, with thumbnails and folders.',
@@ -31,6 +37,7 @@ const userPanels: UserPanelDefinitionMap = {
 const initialPanels: PanelSpawnRequest[] = [
 	{ panelId: 'outliner', panelType: 'outliner', initialWidth: 16 * rem, maximumWidth: 30 * rem },
 	{ panelId: 'view3d', panelType: 'oxipitalView', position: { referencePanelId: 'outliner', direction: 'right' } },
+	{ panelId: 'camera', panelType: 'oxipitalCamera', position: { referencePanelId: 'view3d', direction: 'within' }, inactive: true },
 	{ panelId: 'presets', panelType: 'oxipitalPresets', position: { referencePanelId: 'view3d', direction: 'within' }, inactive: true },
 	{ panelId: 'dashboard', panelType: 'dashboard', position: { referencePanelId: 'view3d', direction: 'within' }, inactive: true },
 	{
