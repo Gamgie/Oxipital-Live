@@ -711,6 +711,27 @@ impl OxipitalEngine {
         });
     }
 
+    /// Oxipital Core's OrbVFX has 4 force slots: a 5th force group is created but moves nothing. Said, not refused
+    /// (another VFX could have more slots).
+    fn warn_force_slots(&mut self, ctx: &mut ProcessCtx, manager: &str) {
+        const SLOTS: f64 = 4.0;
+        let count = self
+            .runtime
+            .tree
+            .as_ref()
+            .and_then(|tree| tree.find(&format!("{manager}/StandardForceManager/count")))
+            .and_then(LiveNode::first_value)
+            .and_then(Value::as_f64);
+        if count.is_some_and(|c| c >= SLOTS) {
+            let message = format!(
+                "Force Group {} will have no effect: Oxipital's OrbVFX has {SLOTS} force slots",
+                count.unwrap_or(SLOTS) as i64 + 1
+            );
+            golden_core::logwarning!(origin = self.id(); message.clone());
+            self.last.set(ctx, message);
+        }
+    }
+
     fn gradient_of(&self, snapshot: &ProcessTreeSnapshot, node: NodeId) -> Option<NodeId> {
         // A stop parameter's parent is the stop, whose parent is the gradient; a curve key parameter's parent is the
         // key, and an easing parameter's parent is the easing, whose parent is the key
@@ -912,11 +933,13 @@ impl Node for OxipitalEngine {
         if self.preset_command(param) {
             return;
         }
-        if let Some(path) = self.runtime.bindings.add.get(&param) {
+        if let Some(path) = self.runtime.bindings.add.get(&param).cloned() {
+            self.warn_force_slots(ctx, &path);
             self.send("ADD", json!(path));
             return;
         }
-        if let Some((path, field, value)) = self.runtime.bindings.add_typed.get(&param) {
+        if let Some((path, field, value)) = self.runtime.bindings.add_typed.get(&param).cloned() {
+            self.warn_force_slots(ctx, &path);
             self.send("ADD", json!({ "path": path, "set": { field.as_str(): value } }));
             return;
         }
