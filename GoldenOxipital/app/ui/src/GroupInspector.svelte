@@ -167,7 +167,12 @@
 		font-weight: 600;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
-		opacity: 0.6;
+		/* dimmed by colour, not opacity: an opacity made the + Shape menu translucent and kept it under the cards below */
+		color: color-mix(in srgb, var(--gc-color-text, #fff) 60%, transparent);
+	}
+	.shapes-title {
+		position: relative;
+		z-index: 20;
 	}
 	.spacer {
 		flex: 1;
@@ -191,7 +196,7 @@
 		position: absolute;
 		right: 0;
 		top: 1.6rem;
-		z-index: 5;
+		z-index: 20;
 		display: flex;
 		flex-direction: column;
 		min-width: 8rem;
@@ -200,6 +205,7 @@
 		border: 1px solid #8da6c340;
 		border-radius: 5px;
 		box-shadow: 0 4px 16px #0008;
+		color: var(--gc-color-text, #fff);
 	}
 	.menu button {
 		padding: 4px 8px;

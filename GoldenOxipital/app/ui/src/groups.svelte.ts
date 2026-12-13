@@ -1,6 +1,6 @@
 // MapGyver2-like groups. In the console an orb group is "Orb 1" with three children, Pattern (where its members are),
 // Emitter (how particles are born and move) and Rendering (how they look); the Orb itself holds the simulation
-// settings (capacity, pause, reset, bounds). A force is "Force 1" (its force settings) with a Pattern; a light is
+// settings (emitting, capacity, reset, bounds). A force is "Force 1" (its force settings) with a Pattern; a light is
 // "Light 1" (its light) with a Pattern and Effects. Unity keeps its fields and addresses (dancers, OrbGroup...):
 // only the presentation changes. Each part shows short sections, with clear labels and tooltips, and the fields that
 // only matter in some modes (Lit material, bounds, master...) show only then.
@@ -55,7 +55,8 @@ const boundsOn = (v: Values) => v('boundsMode') != null && v('boundsMode') !== '
 
 /** Fields of DancerGroup / BaseManager, common to orbs, forces and lights: the Pattern. */
 const PATTERN: Record<string, Omit<Spec, 'part'>> = {
-	count: { section: 'Pattern', label: 'Members', tip: 'Number of members (dancers) of the group. A fraction fades the last one in or out.' },
+	count: { section: 'Pattern', label: 'Members', tip: 'Number of members (dancers) of the group. Member Fade sets how long each one takes to appear or leave.' },
+	countTransition: { section: 'Pattern', label: 'Member Fade', tip: 'Seconds to go from one member to the next when Members changes (0 = at once).' },
 	patternSize: { section: 'Pattern', label: 'Size', tip: 'Size of the pattern (circle radius, line length...).' },
 	patternSizeSpread: { section: 'Pattern', label: 'Size Spread', tip: 'Spreads the members away from or towards the centre, member by member.' },
 	patternAxisSpread: { section: 'Pattern', label: 'Axis Spread', tip: 'Spreads the members along the pattern axis.' },
@@ -81,16 +82,17 @@ const PATTERN: Record<string, Omit<Spec, 'part'>> = {
 
 /** OrbGroup's own fields: Orb (simulation), Emitter, Rendering. */
 const ORB: Record<string, Spec> = {
-	paused: { part: 'root', section: 'Simulation', label: 'Paused', tip: 'Freezes the particles of this orb.' },
-	ResetParticles: { part: 'root', section: 'Simulation', label: 'Reset', tip: 'Restarts the particles of this orb (even while paused).' },
+	emitting: { part: 'root', section: 'Simulation', label: 'Emitting', tip: 'Off: no new particle is born (the living ones finish their life; in infinite life they stay).' },
+	ResetParticles: { part: 'root', section: 'Simulation', label: 'Reset', tip: 'Restarts the particles of this orb.' },
 	maxInfiniteParticles: { part: 'root', section: 'Simulation', label: 'Capacity', tip: 'Maximum number of particles of this orb in infinite life.' },
 	boundsMode: { part: 'root', section: 'Bounds', label: 'Bounds', tip: 'Keeps the particles in a box. Wall: they bounce. Soft: pulled back in. Wrap: back in through the opposite face.' },
 	boundsSize: { part: 'root', section: 'Bounds', label: 'Size', tip: 'Size of the box (world units).', when: boundsOn },
 	boundsStrength: { part: 'root', section: 'Bounds', label: 'Strength', tip: 'Wall: bounce (0 = slide, 1 = elastic). Soft: how hard they are pulled back.', when: boundsOn },
 	boundsCenter: { part: 'root', section: 'Bounds', label: 'Center', tip: 'Offset of the box centre from the orb (world axes).', when: boundsOn },
 
-	emitting: { part: 'emitter', section: 'Emission', label: 'Emitting', tip: 'Off: no new particle is born (the living ones finish their life).' },
 	dancerIntensity: { part: 'emitter', section: 'Emission', label: 'Rate', tip: 'Emission rate (infinite life: share of the capacity kept alive).' },
+	dancerSize: { part: 'emitter', section: 'Emission', label: 'Emitter Size', tip: 'Size of each emitter (member): the particles are born in this size.' },
+	dancerHyperSize: { part: 'emitter', section: 'Emission', label: 'Emitter Hyper Size', tip: 'Makes the emitters much bigger (size x (1 + 100 x this)).' },
 	life: { part: 'emitter', section: 'Emission', label: 'Life', tip: 'Lifetime of a particle (seconds).' },
 	infiniteLife: { part: 'emitter', section: 'Emission', label: 'Infinite Life', tip: 'Particles never die: Rate x Capacity particles stay alive.' },
 	emitterShape: { part: 'emitter', section: 'Emission', label: 'Shape', tip: 'Shape the particles are born on or in.' },
@@ -127,6 +129,8 @@ const ORB: Record<string, Spec> = {
 
 	// Set aside for now (textures, custom mesh, optical flow goes to the forces, grid emission does not exist yet),
 	// legacy colours replaced by the gradients, values Unity computes itself
+	// Freeze of the VFX (Unity's paused): the console's Simulation shows Emitting instead (Clément, 2026-12-13)
+	paused: { part: 'root', section: HIDDEN },
 	textureOpacity: { part: 'root', section: HIDDEN },
 	textureFolderPath: { part: 'root', section: HIDDEN },
 	textureName: { part: 'root', section: HIDDEN },
